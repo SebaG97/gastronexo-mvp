@@ -16,11 +16,11 @@ const customerIdParamsSchema = z.object({
 
 const createCustomerSchema = z.object({
   name: z.string().trim().min(2).max(160),
-  businessName: z.string().trim().max(160).optional(),
-  documentNumber: z.string().trim().max(80).optional(),
-  phone: z.string().trim().max(80).optional(),
-  email: z.string().trim().email().max(160).optional(),
-  notes: z.string().trim().max(600).optional(),
+  businessName: z.string().trim().max(160).nullable().optional(),
+  documentNumber: z.string().trim().max(80).nullable().optional(),
+  phone: z.string().trim().max(80).nullable().optional(),
+  email: z.string().trim().email().max(160).nullable().optional(),
+  notes: z.string().trim().max(600).nullable().optional(),
 })
 
 const updateCustomerSchema = z
@@ -98,9 +98,20 @@ export const customersRoutes: FastifyPluginAsync = async (app) => {
       if (query.q) {
         params.push(`%${query.q}%`)
         const searchPlaceholder = `$${params.length}`
-        whereClauses.push(
-          `(name ILIKE ${searchPlaceholder} OR COALESCE(business_name, '') ILIKE ${searchPlaceholder} OR COALESCE(document_number, '') ILIKE ${searchPlaceholder} OR COALESCE(email, '') ILIKE ${searchPlaceholder})`,
+        const matches = ['name', 'business_name', 'document_number', 'email'].map(
+          (column) => `COALESCE(${column}, '') ILIKE ${searchPlaceholder}`,
         )
+
+        // Mision 9.3: buscar por telefono sin importar como este escrito. Se comparan solo los
+        // digitos, sin el 0 ni el 595 iniciales ("0981 123" encuentra "+595 981-123456").
+        const phoneDigits = /^[\d\s+().-]+$/.test(query.q)
+          ? query.q.replace(/\D/g, '').replace(/^(595|0)/, '')
+          : ''
+        if (phoneDigits.length >= 3) {
+          params.push(`%${phoneDigits}%`)
+          matches.push(`regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') LIKE $${params.length}`)
+        }
+        whereClauses.push(`(${matches.join(' OR ')})`)
       }
 
       const whereSql = `WHERE ${whereClauses.join(' AND ')}`

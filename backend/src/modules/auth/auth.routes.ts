@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
@@ -9,12 +9,14 @@ import { abortTransaction, withTransaction } from '../../db/transaction.js'
 import { getOrganizationAccess, getRoleCapabilities } from '../../security/authorization.js'
 import { getClientIp } from '../../security/client-ip.js'
 import { clearSessionCookie, setSessionCookie, tokenForBody } from '../../security/session-cookie.js'
+import { newPasswordSchema } from './account-access.service.js'
 import type { MembershipRole } from './auth.types.js'
+import { createToken, tokenSessionVersion, verifySession } from './session.js'
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
-  password: z.string().min(10).max(128),
+  password: newPasswordSchema,
   organizationName: z.string().trim().min(2).max(120),
   organizationSlug: z
     .string()
@@ -49,31 +51,6 @@ type MembershipRecord = {
   organizationId: string
   organizationName: string
   role: MembershipRole
-}
-
-function createToken(
-  app: Parameters<FastifyPluginAsync>[0],
-  userId: string,
-  membership: MembershipRecord,
-) {
-  return app.jwt.sign(
-    {
-      sub: userId,
-      organizationId: membership.organizationId,
-      role: membership.role,
-    },
-    { expiresIn: config.JWT_EXPIRES_IN },
-  )
-}
-
-async function verifySession(request: FastifyRequest, reply: FastifyReply) {
-  try {
-    await request.jwtVerify()
-    return true
-  } catch {
-    reply.code(401).send({ message: 'Sesión inválida o expirada.' })
-    return false
-  }
 }
 
 type UserMembershipRow = MembershipRecord & {
@@ -148,7 +125,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(403).send({ message: 'No tenés permisos para realizar esta acción.' })
     }
 
-    const token = createToken(app, request.user.sub, membership)
+    const token = createToken(
+      app,
+      { id: request.user.sub, sessionVersion: tokenSessionVersion(request) },
+      membership,
+    )
     setSessionCookie(reply, token)
     return {
       token: tokenForBody(request, token),
@@ -163,7 +144,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   })
 
   // Mision 8.12: cerrar sesion borra la cookie. El JWT no se revoca (dura JWT_EXPIRES_IN), pero
-  // el navegador ya no lo tiene ni lo puede leer.
+  // el navegador ya no lo tiene ni lo puede leer. Cambiar la contrasena si lo revoca (9.2).
   app.post('/logout', async (_request, reply) => {
     clearSessionCookie(reply)
     return reply.code(204).send()
@@ -261,7 +242,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         ...membership,
         organizationName: organization.name,
       }
-      const token = createToken(app, user.id, activeMembership)
+      // Una cuenta nueva arranca en la version 0 (default de la columna).
+      const token = createToken(app, { id: user.id, sessionVersion: 0 }, activeMembership)
       setSessionCookie(reply, token)
 
       return reply.code(201).send({
@@ -294,8 +276,15 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request, reply) => {
       const input = loginSchema.parse(request.body)
-      const userResult = await pool.query<{ id: string; email: string; fullName: string; passwordHash: string }>(
-        `SELECT id, email, full_name AS "fullName", password_hash AS "passwordHash"
+      const userResult = await pool.query<{
+        id: string
+        email: string
+        fullName: string
+        passwordHash: string
+        sessionVersion: number
+      }>(
+        `SELECT id, email, full_name AS "fullName", password_hash AS "passwordHash",
+                session_version AS "sessionVersion"
          FROM users
          WHERE email = $1`,
         [input.email],
@@ -317,7 +306,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(403).send({ message: 'El usuario no pertenece a ninguna organización.' })
       }
 
-      const token = createToken(app, user.id, activeMembership)
+      const token = createToken(app, user, activeMembership)
       setSessionCookie(reply, token)
       return {
         token: tokenForBody(request, token),

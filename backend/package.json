@@ -12,6 +12,8 @@
     "start": "node dist/server.js",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:migrate:prod": "node dist/db/migrate.js",
+    "auth:password-link": "tsx src/cli/password-link.ts",
+    "auth:password-link:prod": "node dist/cli/password-link.js",
     "stress:writes": "node scripts/stress-writes.mjs",
     "stress:exhaustion": "node scripts/stress-pool-exhaustion.mjs",
     "check:consistency": "node scripts/check-consistency.mjs"

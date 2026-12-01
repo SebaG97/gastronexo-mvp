@@ -1,19 +1,20 @@
 import { ChefHat } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Button } from '../../shared/components'
+import { MIN_PASSWORD } from '../../shared/lib/account-access-api'
 import { ApiError, type AuthRegisterRequest } from '../../shared/lib/auth-api'
+import { ForgotPasswordForm } from './ForgotPasswordForm'
 
 type LoginViewProps = {
   onLogin: (credentials: { email: string; password: string }) => Promise<void>
   onRegister: (input: AuthRegisterRequest) => Promise<void>
 }
 
-type Mode = 'login' | 'register'
+type Mode = 'login' | 'register' | 'forgot'
 
 // Las mismas reglas que valida la API (auth.routes.ts).
 const EMAIL_PATTERN = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const MIN_PASSWORD = 10
 
 /** "Verdulería Don José" -> "verduleria-don-jose" */
 export function slugify(value: string) {
@@ -149,7 +150,9 @@ export function LoginView({ onLogin, onRegister }: LoginViewProps) {
           <span>Gastronexo</span>
         </div>
 
-        {mode === 'login' ? (
+        {mode === 'forgot' ? (
+          <ForgotPasswordForm initialEmail={email} onBack={() => switchMode('login')} />
+        ) : mode === 'login' ? (
           <form className="login-card__form" onSubmit={handleLogin} noValidate>
             <div>
               <h1 id="login-title">Ingresar a Ops Console</h1>
@@ -191,6 +194,11 @@ export function LoginView({ onLogin, onRegister }: LoginViewProps) {
             <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
               {isSubmitting ? 'Ingresando...' : 'Ingresar'}
             </Button>
+            <p className="login-card__switch">
+              <button type="button" className="link-button" onClick={() => switchMode('forgot')}>
+                Olvidé mi contraseña
+              </button>
+            </p>
             <p className="login-card__switch">
               ¿Todavía no tenés cuenta?{' '}
               <button type="button" className="link-button" onClick={() => switchMode('register')}>

@@ -9,6 +9,7 @@ import { getDatabaseErrorCode, isDatabaseUnavailableError } from './db/errors.js
 import { readinessPool } from './db/pool.js'
 import { TransactionAbort } from './db/transaction.js'
 import { customersRoutes } from './modules/customers/customers.routes.js'
+import { accountAccessRoutes } from './modules/auth/account-access.routes.js'
 import { authRoutes } from './modules/auth/auth.routes.js'
 import { inventoryRoutes } from './modules/inventory/inventory.routes.js'
 import { warehousesRoutes } from './modules/inventory/warehouses.routes.js'
@@ -148,6 +149,7 @@ export function buildApp() {
   })
 
   app.register(authRoutes, { prefix: '/api/auth' })
+  app.register(accountAccessRoutes, { prefix: '/api/auth' })
   app.register(organizationMembersRoutes, { prefix: '/api/organization' })
   app.register(customersRoutes, { prefix: '/api/customers' })
   app.register(cutTypesRoutes, { prefix: '/api/cut-types' })

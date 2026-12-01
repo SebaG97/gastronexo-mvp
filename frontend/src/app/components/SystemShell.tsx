@@ -5,6 +5,7 @@ import {
   ChefHat,
   CookingPot,
   ClipboardList,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -60,12 +61,14 @@ const navigation: NavigationItem[] = [
 type SystemShellProps = {
   activeSection: AppSection
   title: string
-  primaryAction: string
+  /** Sin accion principal, la pantalla no muestra el boton. */
+  primaryAction?: string
   isPrimaryActionDisabled?: boolean
   primaryActionDisabledReason?: string
   children: ReactNode
   onNavigate: (section: AppSection) => void
   onLogout: () => void
+  onChangePassword: () => void
   onPrimaryAction: () => void
   theme: 'light' | 'dark'
   onThemeToggle: () => void
@@ -91,6 +94,7 @@ export function SystemShell({
   children,
   onNavigate,
   onLogout,
+  onChangePassword,
   onPrimaryAction,
   theme,
   onThemeToggle,
@@ -190,22 +194,33 @@ export function SystemShell({
             >
               {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
             </button>
+            <button
+              aria-label="Cambiar contraseña"
+              className="icon-button"
+              onClick={onChangePassword}
+              title="Cambiar contraseña"
+              type="button"
+            >
+              <KeyRound size={17} />
+            </button>
             <button aria-label="Cerrar sesión" className="icon-button" onClick={onLogout} type="button">
               <LogOut size={17} />
             </button>
-            {isPrimaryActionDisabled && primaryActionDisabledReason ? (
+            {primaryAction && isPrimaryActionDisabled && primaryActionDisabledReason ? (
               <span className="topbar__action-hint" id="primary-action-hint">
                 {primaryActionDisabledReason}
               </span>
             ) : null}
-            <Button
-              disabled={isPrimaryActionDisabled}
-              onClick={onPrimaryAction}
-              title={isPrimaryActionDisabled ? primaryActionDisabledReason : undefined}
-              aria-describedby={isPrimaryActionDisabled ? 'primary-action-hint' : undefined}
-            >
-              {primaryAction}
-            </Button>
+            {primaryAction ? (
+              <Button
+                disabled={isPrimaryActionDisabled}
+                onClick={onPrimaryAction}
+                title={isPrimaryActionDisabled ? primaryActionDisabledReason : undefined}
+                aria-describedby={isPrimaryActionDisabled ? 'primary-action-hint' : undefined}
+              >
+                {primaryAction}
+              </Button>
+            ) : null}
           </div>
         </header>
         {organizationSwitchError ? (

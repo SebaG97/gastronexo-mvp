@@ -70,23 +70,18 @@ Después, en **Settings**, cargá los secretos del Paso 2 y guardá. Eso dispara
 
 ## Paso 4. Primer despliegue
 
-Orden de App Platform: build de los componentes → job `migrate` (crea las tablas, de la 001 a la 013) → API y web.
+Orden de App Platform: build de los componentes → job `migrate` (crea las tablas, de la 001 a la 016) → API y web.
 
-- **Logs del job:** `doctl apps logs <app-id> migrate --type run`. Tiene que mostrar `Applied migration 001_…` hasta `010_…`. En los despliegues siguientes no muestra nada si no hay migraciones nuevas.
+- **Logs del job:** `doctl apps logs <app-id> migrate --type run`. Tiene que mostrar `Applied migration 001_…` hasta `016_…`. En los despliegues siguientes no muestra nada si no hay migraciones nuevas.
 - **API:** `https://<tu-app>.ondigitalocean.app/api/...` y el health check interno `/health`.
 
 ## Paso 5. Crear la primera organización
 
-La consola todavía no tiene pantalla de registro (hallazgo H7). La primera cuenta se crea por la API:
+Entrá a la URL de la app y tocá **Crear cuenta para tu negocio**:
 
-```bash
-curl -X POST https://<tu-app>.ondigitalocean.app/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"fullName":"Nombre Apellido","email":"tu@email.com","password":"una-clave-de-10-o-mas","organizationName":"Tu Negocio","organizationSlug":"tu-negocio"}'
-```
-
-- `organizationSlug` es el que aparece en el link de la tienda: `/tienda/tu-negocio`. Solo admite minúsculas, números y guiones.
+- El **link de tu tienda** es el que aparece en `/tienda/tu-negocio`. Solo admite minúsculas, números y guiones.
 - El registro está limitado a 5 por hora por IP.
+- **Al equipo no lo registres así:** invitalo desde **Miembros** (misión 9.2). Si no, cada persona crearía su propio negocio.
 
 Después:
 
@@ -135,6 +130,11 @@ Sin acceso a la cuenta, se simuló el despliegue en local:
 
 ## Operación
 
+- **Zona horaria:** App Platform y la base trabajan en UTC, y eso no hay que cambiarlo. "Hoy" se calcula con `BUSINESS_TIMEZONE` (por defecto, `America/Asuncion`). Solo hay que definirla en el componente `api` si el negocio está en otra zona (misión 9.4).
+- **Contraseñas olvidadas** (misión 9.2):
+  - **Con email configurado** (`RESEND_API_KEY` y `EMAIL_FROM`): cada persona usa "Olvidé mi contraseña".
+  - **Sin email:** el dueño o un administrador genera el link desde **Miembros**.
+  - **Si el que se quedó afuera es el dueño:** en el panel, **Console** del componente `api`, correr `npm run auth:password-link:prod -- email@delnegocio.com`. Muestra un link de un solo uso que vence en 1 hora. Antes de mandarlo, confirmá que quien lo pide es el titular de la cuenta.
 - **Escala:** `instance_count: 1`. Los avisos ya soportan varias instancias, pero los límites de intentos guardan sus contadores en memoria. Para escalar, primero hay que moverlos a Redis/Valkey.
 - **Backups:** los clusters administrados tienen backups diarios automáticos con restauración a un punto en el tiempo. Antes de una migración grande, conviene además un `pg_dump -Fc` manual.
 - **Logs:** `doctl apps logs <app-id> api --type run --follow`. Los envíos de avisos fallidos quedan en el log (nivel warn) y en la tabla "Últimos avisos" de la consola.

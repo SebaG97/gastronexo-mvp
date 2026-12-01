@@ -21,6 +21,7 @@ npm run demo    # opcional, con dev corriendo: cuenta demo con tienda, productos
 - Cuenta demo: `demo@gastronexo.test` / `demo-gastronexo-123`. Tienda: `http://localhost:5173/tienda/mercado-demo`.
 - `npm run vista-previa` (con dev corriendo y la carpeta `material-cliente/`): tienda de vista previa del cliente con sus fotos y su logo, con precios de ejemplo. Ver `docs/mision-8.9-vista-previa-cliente.md`.
 - Para tu propio negocio, en la pantalla de ingreso elegí **Crear cuenta para tu negocio**.
+- `npm run qa` (con Docker abierto): pruebas de punta a punta, en bases descartables. No usa tus datos. Ver [`qa/README.md`](qa/README.md).
 - Otros comandos desde la raíz: `npm run build` (backend y frontend) y `npm run db:migrate`.
 
 La documentación de diseño, alcance y de cada misión está en `docs/`.
@@ -161,13 +162,17 @@ Esperado: `401` con mensaje genérico de sesión inválida/expirada.
 	  -d '{"email":"owner-a@example.com","password":"Segura12345!"}' | jq -r '.token')
 	```
 
-4. Agregar B a organización A como `viewer`:
+4. Invitar a B a la organización A como `viewer` y aceptar con la contraseña de B (Misión 9.2):
 
 	```bash
-	curl -i -X POST http://localhost:3000/api/organization/members \
+	INVITE=$(curl -s -X POST http://localhost:3000/api/organization/invitations \
 	  -H "Authorization: Bearer $TOKEN_A" \
 	  -H "Content-Type: application/json" \
-	  -d '{"email":"user-b@example.com","role":"viewer"}'
+	  -d '{"email":"user-b@example.com","role":"viewer"}' | jq -r '.url | split("#")[1]')
+
+	curl -i -X POST http://localhost:3000/api/auth/invitations/accept \
+	  -H "Content-Type: application/json" \
+	  -d "{\"token\":\"$INVITE\",\"password\":\"Segura12345!\"}"
 	```
 
 5. Login como B (organización B activa) y obtener organizaciones:

@@ -3,15 +3,26 @@ import { z } from 'zod'
 import { pool } from '../../db/pool.js'
 import { abortTransaction, withTransaction, type DbClient } from '../../db/transaction.js'
 import { requireOrganizationRole } from '../../security/authorization.js'
+import {
+  buildAccessLink,
+  createLinkToken,
+  createPasswordResetLink,
+  INVITATION_DAYS,
+  MANAGED_RESET_HOURS,
+} from '../auth/account-access.service.js'
 import type { MembershipRole } from '../auth/auth.types.js'
 
 const FORBIDDEN_MESSAGE = 'No tenés permisos para realizar esta acción.'
 const NOT_FOUND_MEMBER_MESSAGE = 'No se encontró el miembro solicitado.'
 const LAST_OWNER_MESSAGE = 'No se puede modificar al último owner de la organización.'
 
-const addMemberSchema = z.object({
+const inviteSchema = z.object({
   email: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
-  role: z.enum(['operator', 'viewer']),
+  role: z.enum(['admin', 'operator', 'viewer']),
+})
+
+const invitationParamsSchema = z.object({
+  invitationId: z.string().uuid(),
 })
 
 const updateMemberParamsSchema = z.object({
@@ -27,6 +38,29 @@ type MemberRow = {
   fullName: string
   email: string
   role: MembershipRole
+  belongsToOtherOrganization: boolean
+}
+
+/** Invitar, cancelar una invitacion o generar un link de contrasena: solo hacia roles inferiores. */
+function canActorManageAccess(actorRole: MembershipRole, targetRole: MembershipRole) {
+  if (targetRole === 'owner') return false
+  if (targetRole === 'admin') return actorRole === 'owner'
+  return actorRole === 'owner' || actorRole === 'admin'
+}
+
+/**
+ * Al cambiar el rol de alguien o sacarlo, se anulan los links que genero y los que otros
+ * generaron para su cuenta: nadie conserva una entrada con permisos que ya no tiene.
+ */
+async function invalidateMemberLinks(client: DbClient, organizationId: string, userId: string) {
+  await client.query('DELETE FROM organization_invitations WHERE organization_id = $1 AND invited_by = $2', [
+    organizationId,
+    userId,
+  ])
+  await client.query(
+    'DELETE FROM password_reset_tokens WHERE organization_id = $1 AND (issued_by = $2 OR user_id = $2)',
+    [organizationId, userId],
+  )
 }
 
 function canActorManageAdminTransitions(
@@ -154,7 +188,13 @@ export const organizationMembersRoutes: FastifyPluginAsync = async (app) => {
           u.id AS "userId",
           u.full_name AS "fullName",
           u.email,
-          m.role
+          m.role,
+          EXISTS (
+            SELECT 1
+            FROM memberships other
+            WHERE other.user_id = m.user_id
+              AND other.organization_id <> m.organization_id
+          ) AS "belongsToOtherOrganization"
          FROM memberships m
          JOIN users u ON u.id = m.user_id
          WHERE m.organization_id = $1
@@ -176,6 +216,8 @@ export const organizationMembersRoutes: FastifyPluginAsync = async (app) => {
           actions: {
             canChangeRole: assignableRoles.length > 0,
             assignableRoles,
+            canResetPassword:
+              !member.belongsToOtherOrganization && canActorManageAccess(actorRole, member.role),
             canRevoke: canActorRevokeMember(
               actorRole,
               member.role,
@@ -188,55 +230,142 @@ export const organizationMembersRoutes: FastifyPluginAsync = async (app) => {
     }
   })
 
-  app.post('/members', { preHandler: requireOrganizationRole('owner', 'admin') }, async (request, reply) => {
-    const input = addMemberSchema.parse(request.body)
+  // Mision 9.2: a un negocio se entra aceptando una invitacion. Antes se podia sumar cualquier
+  // cuenta existente sin su consentimiento.
+  app.get('/invitations', { preHandler: requireOrganizationRole('owner', 'admin') }, async (request) => {
+    const { organization, role } = request.organizationAccess!
+    const result = await pool.query<{
+      id: string
+      email: string
+      role: MembershipRole
+      expiresAt: Date
+      isExpired: boolean
+    }>(
+      `SELECT id, email, role, expires_at AS "expiresAt", expires_at <= NOW() AS "isExpired"
+       FROM organization_invitations
+       WHERE organization_id = $1
+       ORDER BY created_at DESC`,
+      [organization.id],
+    )
+    return {
+      invitations: result.rows.map((invitation) => ({
+        ...invitation,
+        canManage: canActorManageAccess(role, invitation.role),
+      })),
+    }
+  })
+
+  // Invitar de nuevo al mismo email renueva el link: el anterior deja de servir.
+  app.post('/invitations', { preHandler: requireOrganizationRole('owner', 'admin') }, async (request, reply) => {
+    const input = inviteSchema.parse(request.body)
     const organizationId = request.organizationAccess!.organization.id
+    const actorId = request.organizationAccess!.user.id
+    const { token, tokenHash } = createLinkToken()
 
-    const member = await withTransaction(async (client) => {
-      const userResult = await client.query<{ id: string; fullName: string; email: string }>(
-        `SELECT id, full_name AS "fullName", email
-         FROM users
-         WHERE email = $1
-         LIMIT 1`,
-        [input.email],
+    const invitation = await withTransaction(async (client) => {
+      const actorRole = await lockMembershipChanges(client, organizationId, actorId)
+      const existing = await client.query<{ role: MembershipRole }>(
+        'SELECT role FROM organization_invitations WHERE organization_id = $1 AND email = $2',
+        [organizationId, input.email],
       )
-
-      const user = userResult.rows[0]
-
-      if (!user) {
-        abortTransaction(404, { message: 'No se encontró un usuario con ese email.' })
+      if (
+        !canActorManageAccess(actorRole, input.role) ||
+        (existing.rowCount && !canActorManageAccess(actorRole, existing.rows[0].role))
+      ) {
+        abortTransaction(403, { message: FORBIDDEN_MESSAGE })
       }
 
-      const existingMembership = await client.query<{ role: MembershipRole }>(
-        `SELECT role
-         FROM memberships
-         WHERE user_id = $1
-           AND organization_id = $2
-         LIMIT 1`,
-        [user.id, organizationId],
+      const member = await client.query(
+        `SELECT 1
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.organization_id = $1
+           AND u.email = $2`,
+        [organizationId, input.email],
       )
-
-      if (existingMembership.rowCount) {
-        abortTransaction(409, { message: 'El usuario ya pertenece a la organización.' })
+      if (member.rowCount) {
+        abortTransaction(409, { message: 'Esa persona ya es parte del negocio.' })
       }
 
-      const membershipResult = await client.query<{ role: MembershipRole }>(
-        `INSERT INTO memberships (user_id, organization_id, role)
-         VALUES ($1, $2, $3)
-         RETURNING role`,
-        [user.id, organizationId, input.role],
+      const result = await client.query<{ id: string; email: string; role: MembershipRole; expiresAt: Date }>(
+        `INSERT INTO organization_invitations
+           (organization_id, email, role, token_hash, invited_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + make_interval(days => $6))
+         ON CONFLICT (organization_id, email) DO UPDATE
+         SET role = EXCLUDED.role, token_hash = EXCLUDED.token_hash, invited_by = EXCLUDED.invited_by,
+             created_at = NOW(), expires_at = EXCLUDED.expires_at
+         RETURNING id, email, role, expires_at AS "expiresAt"`,
+        [organizationId, input.email, input.role, tokenHash, actorId, INVITATION_DAYS],
       )
-
-      return {
-        userId: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        role: membershipResult.rows[0].role,
-      }
+      return result.rows[0]
     })
 
-    return reply.code(201).send({ member })
+    return reply
+      .code(201)
+      .header('Cache-Control', 'no-store')
+      .send({ invitation, url: buildAccessLink('invitacion', token) })
   })
+
+  app.delete(
+    '/invitations/:invitationId',
+    { preHandler: requireOrganizationRole('owner', 'admin') },
+    async (request, reply) => {
+      const { invitationId } = invitationParamsSchema.parse(request.params)
+      const organizationId = request.organizationAccess!.organization.id
+      const actorId = request.organizationAccess!.user.id
+
+      await withTransaction(async (client) => {
+        const actorRole = await lockMembershipChanges(client, organizationId, actorId)
+        const deleted = await client.query<{ role: MembershipRole }>(
+          'DELETE FROM organization_invitations WHERE id = $1 AND organization_id = $2 RETURNING role',
+          [invitationId, organizationId],
+        )
+        if (!deleted.rowCount) {
+          abortTransaction(404, { message: 'La invitación ya no está pendiente.' })
+        }
+        if (!canActorManageAccess(actorRole, deleted.rows[0].role)) {
+          abortTransaction(403, { message: FORBIDDEN_MESSAGE })
+        }
+      })
+
+      return reply.code(204).send()
+    },
+  )
+
+  app.post(
+    '/members/:userId/password-link',
+    { preHandler: requireOrganizationRole('owner', 'admin') },
+    async (request, reply) => {
+      const { userId } = updateMemberParamsSchema.parse(request.params)
+      const organizationId = request.organizationAccess!.organization.id
+      const actorId = request.organizationAccess!.user.id
+
+      const link = await withTransaction(async (client) => {
+        const actorRole = await lockMembershipChanges(client, organizationId, actorId)
+        await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId])
+        const memberships = await client.query<{ organizationId: string; role: MembershipRole }>(
+          'SELECT organization_id AS "organizationId", role FROM memberships WHERE user_id = $1',
+          [userId],
+        )
+        const target = memberships.rows.find((membership) => membership.organizationId === organizationId)
+        if (!target) {
+          abortTransaction(404, { message: NOT_FOUND_MEMBER_MESSAGE })
+        }
+        if (!canActorManageAccess(actorRole, target.role)) {
+          abortTransaction(403, { message: FORBIDDEN_MESSAGE })
+        }
+        // La cuenta es una sola para todos sus negocios: quien maneja uno no puede tomar los otros.
+        if (memberships.rows.length > 1) {
+          abortTransaction(409, {
+            message: 'Esta cuenta también se usa en otro negocio: la persona tiene que recuperar su contraseña por email.',
+          })
+        }
+        return createPasswordResetLink(client, userId, MANAGED_RESET_HOURS, { organizationId, userId: actorId })
+      })
+
+      return reply.code(201).header('Cache-Control', 'no-store').send(link)
+    },
+  )
 
   app.patch(
     '/members/:userId',
@@ -284,6 +413,7 @@ export const organizationMembersRoutes: FastifyPluginAsync = async (app) => {
            RETURNING role`,
           [params.userId, organizationId, input.role],
         )
+        await invalidateMemberLinks(client, organizationId, params.userId)
 
         return {
           member: {
@@ -342,6 +472,7 @@ export const organizationMembersRoutes: FastifyPluginAsync = async (app) => {
              AND organization_id = $2`,
           [params.userId, organizationId],
         )
+        await invalidateMemberLinks(client, organizationId, params.userId)
       })
 
       return reply.code(204).send()

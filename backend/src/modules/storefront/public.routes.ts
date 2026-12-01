@@ -5,10 +5,14 @@ import { pool } from '../../db/pool.js'
 import { abortTransaction, withTransaction, type DbClient } from '../../db/transaction.js'
 import {
   getNextOrderNumber,
+  hashOrderInput,
+  idempotencyKeySchema,
+  isIdempotencyConflict,
   normalizeOptionalText,
   orderItemSchema,
   prepareOrderItems,
   replaceOrderItems,
+  toIsoDate,
 } from '../orders/orders.service.js'
 import { enqueueOrderNotifications } from '../notifications/notifications.service.js'
 import { getClientIp } from '../../security/client-ip.js'
@@ -81,27 +85,14 @@ const createOrderSchema = z
     { path: ['fulfillment'], message: 'Para envío elegí la zona y escribí la dirección.' },
   )
 
-const idempotencyKeySchema = z.string().trim().min(8).max(100)
-
 const orderTokenParamsSchema = z.object({
   slug: z.string().trim().min(1).max(120),
   token: z.string().trim().min(10).max(80),
 })
 
-function isIdempotencyConflict(error: unknown) {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === '23505' &&
-    'constraint' in error &&
-    error.constraint === 'orders_org_idempotency_key_unique'
-  )
-}
-
 async function findOrderByIdempotencyKey(client: DbClient, organizationId: string, key: string) {
-  const result = await client.query<{ orderNumber: string; publicToken: string }>(
-    `SELECT order_number AS "orderNumber", public_token AS "publicToken"
+  const result = await client.query<{ orderNumber: string; publicToken: string; hash: string | null }>(
+    `SELECT order_number AS "orderNumber", public_token AS "publicToken", idempotency_hash AS hash
      FROM orders
      WHERE organization_id = $1 AND idempotency_key = $2`,
     [organizationId, key],
@@ -358,9 +349,29 @@ export const publicStorefrontRoutes: FastifyPluginAsync = async (app) => {
       const store = await requireStore(slug)
       const key = idempotencyKey.data
 
-      const previous = await findOrderByIdempotencyKey(pool, store.organizationId, key)
+      // Mision 9.6: el total esperado no es un dato del pedido (cambia si cambian los precios).
+      const { expectedTotal: _expectedTotal, website: _website, ...orderData } = input
+      const hash = hashOrderInput(orderData)
+
+      /** Pedido que ya creo este intento. Si el cliente cambio algo desde entonces, se le avisa. */
+      const replay = async () => {
+        const existing = await findOrderByIdempotencyKey(pool, store.organizationId, key)
+        if (!existing) return null
+        const order = { orderNumber: existing.orderNumber, publicToken: existing.publicToken }
+        // Los pedidos anteriores a la 9.6 no tienen huella: se responde como antes.
+        if (existing.hash !== null && existing.hash !== hash) {
+          abortTransaction(409, {
+            message: `Tu pedido ${order.orderNumber} ya se había guardado, sin tus últimos cambios. Abrilo para ver qué quedó y, si hay que corregirlo, avisale al negocio.`,
+            code: 'order_already_created',
+            order,
+          })
+        }
+        return { order, replayed: true }
+      }
+
+      const previous = await replay()
       if (previous) {
-        return reply.code(200).send({ order: previous, replayed: true })
+        return reply.code(200).send(previous)
       }
 
       try {
@@ -433,10 +444,10 @@ export const publicStorefrontRoutes: FastifyPluginAsync = async (app) => {
                subtotal, total, created_by, channel, fulfillment_type, delivery_zone_id,
                delivery_zone_name, delivery_fee, delivery_address, delivery_reference,
                payment_method, cash_change_for, contact_name, contact_phone, contact_email,
-               public_token, idempotency_key
+               public_token, idempotency_key, order_date, idempotency_hash
              )
              VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 'storefront', $8, $9, $10, $11, $12, $13,
-                     $14, $15, $16, $17, $18, $19, $20)
+                     $14, $15, $16, $17, $18, $19, $20, $21, $22)
              RETURNING id`,
             [
               store.organizationId,
@@ -459,6 +470,8 @@ export const publicStorefrontRoutes: FastifyPluginAsync = async (app) => {
               contact.email,
               publicToken,
               key,
+              toIsoDate(undefined),
+              hash,
             ],
           )
 
@@ -486,9 +499,9 @@ export const publicStorefrontRoutes: FastifyPluginAsync = async (app) => {
       } catch (error) {
         // Dos envios simultaneos con la misma clave: el segundo devuelve el pedido del primero.
         if (isIdempotencyConflict(error)) {
-          const existing = await findOrderByIdempotencyKey(pool, store.organizationId, key)
+          const existing = await replay()
           if (existing) {
-            return reply.code(200).send({ order: existing, replayed: true })
+            return reply.code(200).send(existing)
           }
         }
         throw error

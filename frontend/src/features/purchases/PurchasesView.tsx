@@ -18,6 +18,7 @@ import {
   type SuppliersStatusFilter,
   type Warehouse,
 } from '../../shared/lib/auth-api'
+import { formatDateOnly, localToday } from '../../shared/lib/dates'
 import { productUnitLabelByKey } from '../products/product-units'
 
 const PURCHASES_PAGE_SIZE = 10
@@ -78,10 +79,6 @@ function formatQuantity(value: string | number) {
   return quantityFormatter.format(Number.isFinite(numericValue) ? numericValue : 0)
 }
 
-function todayIsoDate() {
-  return new Date().toISOString().slice(0, 10)
-}
-
 function supplierToForm(supplier: Supplier): SupplierForm {
   return {
     name: supplier.name,
@@ -126,7 +123,7 @@ export function PurchasesView({ token, canWritePurchases, createRequestId }: Pur
   const [isPurchaseFormOpen, setIsPurchaseFormOpen] = useState(false)
   const [purchaseSupplierId, setPurchaseSupplierId] = useState('')
   const [purchaseWarehouseId, setPurchaseWarehouseId] = useState('')
-  const [purchaseDate, setPurchaseDate] = useState(todayIsoDate())
+  const [purchaseDate, setPurchaseDate] = useState(localToday())
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('contado')
   const [purchaseNotes, setPurchaseNotes] = useState('')
@@ -555,7 +552,7 @@ export function PurchasesView({ token, canWritePurchases, createRequestId }: Pur
               <tbody>
                 {purchases.map((purchase) => (
                   <tr key={purchase.id}>
-                    <td>{new Date(purchase.purchaseDate).toLocaleDateString('es-PY')}</td>
+                    <td>{formatDateOnly(purchase.purchaseDate)}</td>
                     <td>{purchase.supplierName}</td>
                     <td>{purchase.warehouseName}</td>
                     <td>{purchase.invoiceNumber}</td>

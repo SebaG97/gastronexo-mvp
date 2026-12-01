@@ -1,8 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { pool } from '../db/pool.js'
 import { membershipRoles, type MembershipRole } from '../modules/auth/auth.types.js'
+import { verifySession } from '../modules/auth/session.js'
 
-const INVALID_SESSION_MESSAGE = 'Sesión inválida o expirada.'
 const FORBIDDEN_MESSAGE = 'No tenés permisos para realizar esta acción.'
 
 export type OrganizationCapabilities = {
@@ -53,16 +53,6 @@ export function getRoleCapabilities(role: MembershipRole): OrganizationCapabilit
   return roleMatrix[role]
 }
 
-async function verifyJwtToken(request: FastifyRequest, reply: FastifyReply) {
-  try {
-    await request.jwtVerify()
-    return true
-  } catch {
-    reply.code(401).send({ message: INVALID_SESSION_MESSAGE })
-    return false
-  }
-}
-
 export async function getOrganizationAccess(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -71,7 +61,7 @@ export async function getOrganizationAccess(
     return request.organizationAccess
   }
 
-  const hasValidToken = await verifyJwtToken(request, reply)
+  const hasValidToken = await verifySession(request, reply)
   if (!hasValidToken) {
     return null
   }

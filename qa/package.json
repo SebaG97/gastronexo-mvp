@@ -1,0 +1,9 @@
+{
+  "name": "gastronexo-qa",
+  "private": true,
+  "description": "Pruebas de punta a punta (mision 9.6). Se corren con `npm run qa` desde la raiz.",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.55.1"
+  }
+}

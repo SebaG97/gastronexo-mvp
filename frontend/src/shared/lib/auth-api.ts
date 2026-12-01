@@ -9,7 +9,7 @@ export const AUTH_TOKEN_STORAGE_KEY = 'gastronexo:auth:token'
 // DigitalOcean App Platform (mision 7.5).
 const apiBaseUrl = import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? '' : 'http://localhost:3000')
 
-type MembershipRole = 'owner' | 'admin' | 'operator' | 'viewer'
+export type MembershipRole = 'owner' | 'admin' | 'operator' | 'viewer'
 
 export type OrganizationCapabilities = {
   canReadProducts: boolean
@@ -84,6 +84,7 @@ export type OrganizationMember = {
   actions: {
     canChangeRole: boolean
     assignableRoles: Array<'admin' | 'operator' | 'viewer'>
+    canResetPassword: boolean
     canRevoke: boolean
   }
 }
@@ -173,6 +174,8 @@ export type ProductCutOptionsListResponse = {
 export type ProductsStatusFilter = 'active' | 'inactive' | 'all'
 
 export type ProductsListRequest = {
+  /** Solo los que se pueden vender. */
+  sellable?: boolean
   q?: string
   status?: ProductsStatusFilter
   productType?: ProductType
@@ -455,6 +458,33 @@ export type StockShortage = {
   missing: string
 }
 
+// Mision 9.1: tarjeta del tablero de pedidos (GET /api/orders/board). Fechas como YYYY-MM-DD.
+export type BoardOrder = {
+  id: string
+  orderNumber: string
+  customerId: string
+  customerName: string
+  customerPhone: string | null
+  status: OrderStatus
+  orderDate: string
+  requestedDeliveryDate: string | null
+  total: string
+  channel: OrderChannel
+  fulfillmentType: 'pickup' | 'delivery' | null
+  paymentMethod: StorefrontPaymentMethod | null
+  warehouseId: string | null
+  createdAt: string
+  updatedAt: string
+  itemCount: number
+  itemsPreview: string | null
+}
+
+export type OrdersBoardResponse = {
+  orders: BoardOrder[]
+  today: string
+  truncated: boolean
+}
+
 export type InsufficientStockError = {
   message: string
   code: 'insufficient_stock'
@@ -518,6 +548,8 @@ export type OrderHistoryEntry = {
   toStatus: OrderStatus
   changedBy: string | null
   changedByUserName: string | null
+  // Motivo del cambio (por ejemplo, de una cancelacion). Mision 9.1.
+  note?: string | null
   createdAt: string
 }
 
@@ -529,6 +561,7 @@ export type OrderDetail = Omit<Order, 'itemCount'> & {
   notes: string | null
   createdBy: string | null
   createdByUserName: string | null
+  deliveryZoneId: string | null
   deliveryZoneName: string | null
   deliveryAddress: string | null
   deliveryReference: string | null
@@ -607,7 +640,14 @@ export type OrdersListResponse = {
   }
 }
 
+// Mision 9.3: entrega de un pedido de la consola. null = a coordinar.
+export type OrderFulfillmentInput =
+  | { type: 'pickup' }
+  | { type: 'delivery'; deliveryZoneId: string | null; address: string; reference: string | null }
+
 export type OrderMutationInput = {
+  fulfillment?: OrderFulfillmentInput | null
+  paymentMethod?: StorefrontPaymentMethod | null
   customerId: string
   orderDate?: string
   requestedDeliveryDate?: string | null
@@ -869,7 +909,7 @@ export function forgetLegacyStoredToken() {
   }
 }
 
-async function apiRequest<TResponse>(path: string, init: RequestInit = {}, token?: string) {
+export async function apiRequest<TResponse>(path: string, init: RequestInit = {}, token?: string) {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
 
@@ -958,20 +998,6 @@ export async function getOrganizationMembers(token: string) {
   return apiRequest<OrganizationMembersResponse>('/api/organization/members', { method: 'GET' }, token)
 }
 
-export async function addOrganizationMember(
-  input: { email: string; role: 'operator' | 'viewer' },
-  token: string,
-) {
-  return apiRequest<{ member: { userId: string; fullName: string; email: string; role: MemberRole } }>(
-    '/api/organization/members',
-    {
-      method: 'POST',
-      body: JSON.stringify(input),
-    },
-    token,
-  )
-}
-
 export async function updateOrganizationMemberRole(
   input: { userId: string; role: 'admin' | 'operator' | 'viewer' },
   token: string,
@@ -1001,6 +1027,9 @@ export async function getProducts(query: ProductsListRequest, token: string) {
   }
   if (query.productType) {
     searchParams.set('productType', query.productType)
+  }
+  if (query.sellable) {
+    searchParams.set('sellable', 'true')
   }
   if (query.page !== undefined) {
     searchParams.set('page', String(query.page))
@@ -1832,11 +1861,12 @@ export async function getOrderById(orderId: string, token: string) {
   return apiRequest<OrderDetailResponse>(`/api/orders/${orderId}`, { method: 'GET' }, token)
 }
 
-export async function createOrder(input: OrderMutationInput, token: string) {
+export async function createOrder(input: OrderMutationInput, idempotencyKey: string, token: string) {
   return apiRequest<OrderDetailResponse>(
     '/api/orders',
     {
       method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(input),
     },
     token,
@@ -1854,17 +1884,22 @@ export async function updateOrder(orderId: string, input: Partial<OrderMutationI
   )
 }
 
+export async function getOrdersBoard(token: string) {
+  return apiRequest<OrdersBoardResponse>('/api/orders/board', { method: 'GET' }, token)
+}
+
 export async function updateOrderStatus(
   orderId: string,
   status: OrderStatus,
   token: string,
   warehouseId?: string,
+  note?: string,
 ) {
   return apiRequest<OrderDetailResponse>(
     `/api/orders/${orderId}/status`,
     {
       method: 'PATCH',
-      body: JSON.stringify(warehouseId ? { status, warehouseId } : { status }),
+      body: JSON.stringify({ status, ...(warehouseId ? { warehouseId } : {}), ...(note ? { note } : {}) }),
     },
     token,
   )
