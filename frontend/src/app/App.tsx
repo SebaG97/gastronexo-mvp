@@ -26,6 +26,7 @@ import {
   type AuthSession,
   type SessionOrganization,
 } from '../shared/lib/auth-api'
+import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { LoginView } from './components/LoginView'
 import { SystemShell, type AppSection } from './components/SystemShell'
 
@@ -67,6 +68,7 @@ export function App() {
   const [organizationSwitchError, setOrganizationSwitchError] = useState<string | null>(null)
   const [isSwitchingOrganization, setIsSwitchingOrganization] = useState(false)
   const [activeSection, setActiveSection] = useState<AppSection>('dashboard')
+  const [isChangingPassword, setIsChangingPassword] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   const [productCreateRequestId, setProductCreateRequestId] = useState(0)
   const [cutTypeCreateRequestId, setCutTypeCreateRequestId] = useState(0)
@@ -162,7 +164,13 @@ export function App() {
       ) : (
         <></>
       ),
-      members: session ? <MembersView token={session.token} /> : <></>,
+      members: session ? (
+        <MembersView
+          token={session.token}
+          canInviteAdmins={session.organization.role === 'owner'}
+          organizationName={session.organization.name}
+        />
+      ) : <></>,
       storefront: session ? (
         <StorefrontSettingsView
           token={session.token}
@@ -304,6 +312,7 @@ export function App() {
   function handleLogout() {
     // Borra la cookie en la API; aunque falle (sin red), la pantalla sale de la sesion.
     void logout().catch(() => undefined)
+    setIsChangingPassword(false)
     setSession(null)
     setOrganizations([])
     setOrganizationSwitchError(null)
@@ -416,6 +425,7 @@ export function App() {
       orderAlertsBlocked={orderAlerts.notificationState === 'denied'}
       onToggleOrderAlerts={() => void orderAlerts.toggleEnabled()}
       onLogout={handleLogout}
+      onChangePassword={() => setIsChangingPassword(true)}
       onNavigate={setActiveSection}
       onPrimaryAction={handlePrimaryAction}
       onSwitchOrganization={(organizationId) => {
@@ -430,6 +440,13 @@ export function App() {
     >
       {/* H18: re-montar al cambiar de organización descarta estado local (depósito, filtros) de la anterior. */}
       <Fragment key={session.organization.id}>{view}</Fragment>
+      {isChangingPassword ? (
+        <ChangePasswordModal
+          token={session.token}
+          email={session.user.email}
+          onClose={() => setIsChangingPassword(false)}
+        />
+      ) : null}
       <OrderAlertToast
         alert={orderAlerts.alert}
         onDismiss={orderAlerts.dismissAlert}

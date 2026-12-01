@@ -18,7 +18,10 @@ async function boot() {
       import('./shared/styles/app.css'),
       import('./shared/styles/orders-board.css'),
     ])
-    Root = (await import('./app/App')).App
+    // Links de invitacion y de contrasena (mision 9.2): no necesitan la consola ni una sesion.
+    Root = /^\/(invitacion|restablecer)\/?$/.test(window.location.pathname)
+      ? (await import('./app/AccountAccessApp')).AccountAccessApp
+      : (await import('./app/App')).App
   }
 
   createRoot(document.getElementById('root')!).render(

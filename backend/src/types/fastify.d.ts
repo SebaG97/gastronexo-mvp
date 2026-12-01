@@ -14,11 +14,13 @@ declare module '@fastify/jwt' {
       sub: string
       organizationId: string
       role: MembershipRole
+      sv?: number
     }
     user: {
       sub: string
       organizationId: string
       role: MembershipRole
+      sv?: number
     }
   }
 }

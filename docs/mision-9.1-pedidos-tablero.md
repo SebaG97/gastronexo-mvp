@@ -95,5 +95,5 @@ En las dos: sin errores de consola.
 
 ## Próximas etapas
 
-- **9.2:** nuevo pedido paso a paso (cliente con buscador, productos con buscador y botones + y −, entrega, revisar).
-- **9.3:** comanda imprimible para la cocina.
+- **9.3** (antes 9.2): nuevo pedido paso a paso (cliente con buscador, productos con buscador y botones + y −, entrega, revisar).
+- **9.4** (antes 9.3): comanda imprimible para la cocina.

@@ -9,7 +9,7 @@ export const AUTH_TOKEN_STORAGE_KEY = 'gastronexo:auth:token'
 // DigitalOcean App Platform (mision 7.5).
 const apiBaseUrl = import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? '' : 'http://localhost:3000')
 
-type MembershipRole = 'owner' | 'admin' | 'operator' | 'viewer'
+export type MembershipRole = 'owner' | 'admin' | 'operator' | 'viewer'
 
 export type OrganizationCapabilities = {
   canReadProducts: boolean
@@ -84,6 +84,7 @@ export type OrganizationMember = {
   actions: {
     canChangeRole: boolean
     assignableRoles: Array<'admin' | 'operator' | 'viewer'>
+    canResetPassword: boolean
     canRevoke: boolean
   }
 }
@@ -898,7 +899,7 @@ export function forgetLegacyStoredToken() {
   }
 }
 
-async function apiRequest<TResponse>(path: string, init: RequestInit = {}, token?: string) {
+export async function apiRequest<TResponse>(path: string, init: RequestInit = {}, token?: string) {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
 
@@ -985,20 +986,6 @@ export async function switchOrganization(input: AuthSwitchOrganizationRequest, t
 
 export async function getOrganizationMembers(token: string) {
   return apiRequest<OrganizationMembersResponse>('/api/organization/members', { method: 'GET' }, token)
-}
-
-export async function addOrganizationMember(
-  input: { email: string; role: 'operator' | 'viewer' },
-  token: string,
-) {
-  return apiRequest<{ member: { userId: string; fullName: string; email: string; role: MemberRole } }>(
-    '/api/organization/members',
-    {
-      method: 'POST',
-      body: JSON.stringify(input),
-    },
-    token,
-  )
 }
 
 export async function updateOrganizationMemberRole(

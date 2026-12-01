@@ -1102,6 +1102,24 @@
   gap: 8px;
 }
 
+/* Mision 9.2: invitaciones y ventanas de acceso */
+.members-intro {
+  margin: 0 0 14px;
+  color: var(--sys-text-muted);
+  font-size: 13px;
+}
+
+.access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.access-actions .button {
+  text-decoration: none;
+}
+
 .members-message {
   margin: 0;
   max-width: 980px;

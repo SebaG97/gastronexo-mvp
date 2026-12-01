@@ -161,13 +161,17 @@ Esperado: `401` con mensaje genérico de sesión inválida/expirada.
 	  -d '{"email":"owner-a@example.com","password":"Segura12345!"}' | jq -r '.token')
 	```
 
-4. Agregar B a organización A como `viewer`:
+4. Invitar a B a la organización A como `viewer` y aceptar con la contraseña de B (Misión 9.2):
 
 	```bash
-	curl -i -X POST http://localhost:3000/api/organization/members \
+	INVITE=$(curl -s -X POST http://localhost:3000/api/organization/invitations \
 	  -H "Authorization: Bearer $TOKEN_A" \
 	  -H "Content-Type: application/json" \
-	  -d '{"email":"user-b@example.com","role":"viewer"}'
+	  -d '{"email":"user-b@example.com","role":"viewer"}' | jq -r '.url | split("#")[1]')
+
+	curl -i -X POST http://localhost:3000/api/auth/invitations/accept \
+	  -H "Content-Type: application/json" \
+	  -d "{\"token\":\"$INVITE\",\"password\":\"Segura12345!\"}"
 	```
 
 5. Login como B (organización B activa) y obtener organizaciones:
