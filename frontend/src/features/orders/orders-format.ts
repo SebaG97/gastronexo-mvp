@@ -20,6 +20,18 @@ export const paymentLabelByKey: Record<StorefrontPaymentMethod, string> = {
   card_on_delivery: 'Tarjeta al recibir',
 }
 
+export const fulfillmentLabelByKey = {
+  pickup: 'Retira en el local',
+  delivery: 'Envío',
+  arrange: 'A coordinar',
+} as const
+
+/** Hoy segun el reloj del dispositivo (no en UTC: de noche ya seria "mañana"). */
+export function localToday() {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+}
+
 export const statusLabelByKey: Record<OrderStatus, string> = {
   new: 'Nuevo',
   confirmed: 'Confirmado',
@@ -69,7 +81,7 @@ export function timeAgo(iso: string, now = Date.now()) {
   return days === 1 ? 'ayer' : `hace ${days} días`
 }
 
-function addDays(isoDate: string, days: number) {
+export function addDays(isoDate: string, days: number) {
   const date = new Date(`${isoDate}T12:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)

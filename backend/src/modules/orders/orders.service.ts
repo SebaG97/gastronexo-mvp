@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { DbClient } from '../../db/transaction.js'
+import { abortTransaction, type DbClient } from '../../db/transaction.js'
 import { aggregateByProduct, type StockShortage } from '../inventory/stock-ledger.js'
 
 // Logica compartida del motor de pedidos: la usan la consola (orders.routes) y la tienda publica
@@ -22,6 +22,80 @@ export const orderItemSchema = z.object({
   cutTypeId: z.string().uuid().nullable().optional(),
   quantity: z.coerce.number().positive(),
 })
+
+// Mision 9.3: entrega y pago de los pedidos cargados desde la consola. null = a coordinar.
+export const orderFulfillmentSchema = z
+  .object({
+    type: z.enum(['pickup', 'delivery']),
+    deliveryZoneId: z.string().uuid().nullable().optional(),
+    address: z.string().trim().max(300).nullable().optional(),
+    reference: z.string().trim().max(300).nullable().optional(),
+  })
+  .refine((input) => input.type === 'pickup' || (input.address?.length ?? 0) >= 5, {
+    path: ['address'],
+    message: 'Para envío escribí la dirección.',
+  })
+  .nullable()
+
+export const orderPaymentMethodSchema = z.enum(['cash', 'transfer', 'card_on_delivery']).nullable()
+
+export type CurrentDelivery = {
+  fulfillmentType: 'pickup' | 'delivery' | null
+  deliveryZoneId: string | null
+  deliveryZoneName: string | null
+  deliveryFee: string
+}
+
+/**
+ * Datos de entrega a guardar. El costo sale siempre de la zona, nunca del cliente HTTP. Si el
+ * pedido ya tenia esa zona se respeta el costo acordado, aunque la zona haya cambiado despues.
+ */
+export async function resolveFulfillment(
+  client: DbClient,
+  organizationId: string,
+  input: z.infer<typeof orderFulfillmentSchema>,
+  current?: CurrentDelivery,
+) {
+  const base = {
+    type: input?.type ?? null,
+    zoneId: null as string | null,
+    zoneName: null as string | null,
+    fee: 0,
+    address: null as string | null,
+    reference: null as string | null,
+  }
+  if (input?.type !== 'delivery') return base
+
+  const delivery = {
+    ...base,
+    address: normalizeOptionalText(input.address),
+    reference: normalizeOptionalText(input.reference),
+  }
+  if (!input.deliveryZoneId) return delivery
+
+  if (current?.fulfillmentType === 'delivery' && current.deliveryZoneId === input.deliveryZoneId) {
+    return {
+      ...delivery,
+      zoneId: current.deliveryZoneId,
+      zoneName: current.deliveryZoneName,
+      fee: Number(current.deliveryFee),
+    }
+  }
+
+  const result = await client.query<{ id: string; name: string; fee: string }>(
+    `SELECT id, name, fee::text AS fee
+     FROM delivery_zones
+     WHERE organization_id = $1
+       AND id = $2
+       AND is_active = true`,
+    [organizationId, input.deliveryZoneId],
+  )
+  if (!result.rowCount) {
+    abortTransaction(400, { message: 'La zona de envío elegida ya no está disponible.' })
+  }
+  const zone = result.rows[0]
+  return { ...delivery, zoneId: zone.id, zoneName: zone.name, fee: Number(zone.fee) }
+}
 
 // Estados en los que el pedido mantiene stock reservado en su deposito.
 export const reservedStatuses: OrderStatus[] = ['confirmed', 'preparing', 'ready']

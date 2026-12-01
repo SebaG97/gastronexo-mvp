@@ -1,36 +1,27 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Button, LoadErrorState, Modal, Panel, StatusBadge } from '../../shared/components'
+import { useEffect, useState } from 'react'
+import { Button, LoadErrorState, Panel, StatusBadge } from '../../shared/components'
 import {
   ApiError,
-  createCustomer,
-  createOrder,
-  getCustomers,
   getOrderById,
   getOrders,
   getOrdersBoard,
   getInsufficientStockError,
-  getProductById,
-  getProducts,
   getWarehouses,
-  updateOrder,
   updateOrderStatus,
   type BoardOrder,
-  type Customer,
   type InsufficientStockError,
   type Order,
   type OrderDetail,
+  type OrderDetailResponse,
   type OrderChannel,
-  type OrderMutationInput,
   type OrderStatus,
   type OrdersBoardResponse,
-  type Product,
-  type ProductCutOption,
   type Warehouse,
 } from '../../shared/lib/auth-api'
-import { productUnitLabelByKey } from '../products/product-units'
-import { OrderDetailSheet, StockShortageNotice } from './OrderDetailSheet'
+import { OrderDetailSheet } from './OrderDetailSheet'
+import { OrderFormModal } from './OrderFormModal'
 import { OrdersBoard } from './OrdersBoard'
-import { formatMoney, statusLabelByKey, statusToneByKey } from './orders-format'
+import { formatMoney, localToday, statusLabelByKey, statusToneByKey } from './orders-format'
 
 const PAGE_SIZE = 10
 
@@ -44,78 +35,10 @@ type OrdersViewProps = {
   openOrderRequest?: { orderId: string; nonce: number } | null
 }
 
-type OrderFormItem = {
-  productId: string
-  cutTypeId: string
-  quantity: string
-}
-
-type CustomerForm = {
-  name: string
-  businessName: string
-  documentNumber: string
-  phone: string
-  email: string
-  notes: string
-}
-
 type FormMode =
   | { type: 'closed' }
   | { type: 'create' }
   | { type: 'edit'; order: OrderDetail }
-
-const defaultCustomerForm: CustomerForm = {
-  name: '',
-  businessName: '',
-  documentNumber: '',
-  phone: '',
-  email: '',
-  notes: '',
-}
-
-function todayIsoDate() {
-  return new Date().toISOString().slice(0, 10)
-}
-
-function emptyToNull(value: string) {
-  const trimmed = value.trim()
-  return trimmed.length ? trimmed : null
-}
-
-function getDefaultCutId(product: Product | undefined) {
-  const activeOptions = (product?.cutOptions ?? []).filter((option) => option.isActive && option.cutTypeIsActive)
-  return activeOptions.find((option) => option.isDefault)?.cutTypeId ?? activeOptions[0]?.cutTypeId ?? ''
-}
-
-function getActiveCutOptions(product: Product | undefined) {
-  return (product?.cutOptions ?? []).filter((option) => option.isActive && option.cutTypeIsActive)
-}
-
-function getEffectivePrice(product: Product | undefined, cutOption: ProductCutOption | undefined) {
-  const salePrice = Number(product?.salePrice ?? 0)
-  const modifier = Number(cutOption?.priceModifier ?? 0)
-  return salePrice + modifier
-}
-
-function buildMutationInput(
-  customerId: string,
-  orderDate: string,
-  requestedDeliveryDate: string,
-  notes: string,
-  items: OrderFormItem[],
-): OrderMutationInput {
-  return {
-    customerId,
-    orderDate,
-    requestedDeliveryDate: emptyToNull(requestedDeliveryDate),
-    notes: emptyToNull(notes),
-    items: items.map((item) => ({
-      productId: item.productId,
-      cutTypeId: item.cutTypeId || null,
-      quantity: Number(item.quantity),
-    })),
-  }
-}
 
 export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey = 0, openOrderRequest = null }: OrdersViewProps) {
   const [orders, setOrders] = useState<Order[]>([])
@@ -129,16 +52,7 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
   const [isLoadingOrders, setIsLoadingOrders] = useState(true)
   const [isLoadingDetail, setIsLoadingDetail] = useState(false)
 
-  const [customers, setCustomers] = useState<Customer[]>([])
-  const [sellableProducts, setSellableProducts] = useState<Product[]>([])
-  const [productDetailsById, setProductDetailsById] = useState<Record<string, Product>>({})
-
   const [formMode, setFormMode] = useState<FormMode>({ type: 'closed' })
-  const [customerId, setCustomerId] = useState('')
-  const [orderDate, setOrderDate] = useState(todayIsoDate())
-  const [requestedDeliveryDate, setRequestedDeliveryDate] = useState('')
-  const [notes, setNotes] = useState('')
-  const [items, setItems] = useState<OrderFormItem[]>([])
   const [selectedOrder, setSelectedOrder] = useState<OrderDetail | null>(null)
   const [availableTransitions, setAvailableTransitions] = useState<OrderStatus[]>([])
   const [pendingStatus, setPendingStatus] = useState<OrderStatus | null>(null)
@@ -146,11 +60,6 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
   const [dispatchWarehouseId, setDispatchWarehouseId] = useState('')
   const [stockError, setStockError] = useState<InsufficientStockError | null>(null)
 
-  const [isCustomerFormOpen, setIsCustomerFormOpen] = useState(false)
-  const [customerForm, setCustomerForm] = useState<CustomerForm>(defaultCustomerForm)
-  const [isSubmittingCustomer, setIsSubmittingCustomer] = useState(false)
-  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   // Mision 9.1: tablero, detalle en panel y avisos cortos.
   const [view, setView] = useState<'board' | 'history'>('board')
@@ -161,18 +70,6 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
   const [detailError, setDetailError] = useState<string | null>(null)
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error'; id: number } | null>(null)
-
-  const formTotal = useMemo(
-    () =>
-      items.reduce((totalAmount, item) => {
-        const product = productDetailsById[item.productId]
-        const cutOption = getActiveCutOptions(product).find((option) => option.cutTypeId === item.cutTypeId)
-        const quantity = Number(item.quantity)
-        const lineTotal = quantity * getEffectivePrice(product, cutOption)
-        return Number.isFinite(lineTotal) ? totalAmount + lineTotal : totalAmount
-      }, 0),
-    [items, productDetailsById],
-  )
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -185,7 +82,7 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
 
   useEffect(() => {
     if (createRequestId > 0 && canWriteOrders) {
-      openCreateForm()
+      setFormMode({ type: 'create' })
     }
   }, [canWriteOrders, createRequestId])
 
@@ -221,30 +118,13 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
     }
   }
 
-  async function loadOptions() {
+  async function loadWarehouses() {
     try {
-      const [customersResponse, productsResponse, warehousesResponse] = await Promise.all([
-        getCustomers({ status: 'active', page: 1, pageSize: 100 }, token),
-        getProducts({ status: 'active', page: 1, pageSize: 100 }, token),
-        getWarehouses('active', token),
-      ])
-
-      const sellable = productsResponse.products.filter((product) => product.isSellable)
-      setCustomers(customersResponse.customers)
-      setSellableProducts(sellable)
-      setWarehouses(warehousesResponse.warehouses)
-      setDispatchWarehouseId((current) => current || warehousesResponse.warehouses[0]?.id || '')
-
-      if (!customerId && customersResponse.customers[0]) {
-        setCustomerId(customersResponse.customers[0].id)
-      }
-
-      if (items.length === 0 && sellable[0]) {
-        const productDetail = await ensureProductDetail(sellable[0].id)
-        setItems([{ productId: sellable[0].id, cutTypeId: getDefaultCutId(productDetail), quantity: '1' }])
-      }
-    } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : 'No se pudieron cargar clientes y productos.')
+      const response = await getWarehouses('active', token)
+      setWarehouses(response.warehouses)
+      setDispatchWarehouseId((current) => current || response.warehouses[0]?.id || '')
+    } catch {
+      showToast('No se pudieron cargar los depósitos. Recargá la página.', 'error')
     }
   }
 
@@ -260,53 +140,11 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
   }, [openOrderRequest])
 
   useEffect(() => {
-    void loadOptions()
+    void loadWarehouses()
   }, [token])
-
-  async function ensureProductDetail(productId: string) {
-    if (productDetailsById[productId]) {
-      return productDetailsById[productId]
-    }
-
-    const response = await getProductById(productId, token)
-    setProductDetailsById((current) => ({ ...current, [productId]: response.product }))
-    return response.product
-  }
-
-  async function openCreateForm() {
-    setFormMode({ type: 'create' })
-    setStockError(null)
-    setOrderDate(todayIsoDate())
-    setRequestedDeliveryDate('')
-    setNotes('')
-    setErrorMessage(null)
-
-    const firstCustomerId = customers[0]?.id ?? customerId
-    const firstProduct = sellableProducts[0]
-    setCustomerId(firstCustomerId)
-
-    if (firstProduct) {
-      const productDetail = await ensureProductDetail(firstProduct.id)
-      setItems([{ productId: firstProduct.id, cutTypeId: getDefaultCutId(productDetail), quantity: '1' }])
-    } else {
-      setItems([])
-    }
-  }
-
-  async function openEditForm(order: OrderDetail) {
-    setFormMode({ type: 'edit', order })
-    setStockError(null)
-    setCustomerId(order.customerId)
-    setOrderDate(order.orderDate.slice(0, 10))
-    setRequestedDeliveryDate(order.requestedDeliveryDate?.slice(0, 10) ?? '')
-    setNotes(order.notes ?? '')
-    setItems(order.items.map((item) => ({ productId: item.productId, cutTypeId: item.cutTypeId ?? '', quantity: item.quantity })))
-    await Promise.all(order.items.map((item) => ensureProductDetail(item.productId)))
-  }
 
   async function handleSelectOrder(orderId: string) {
     setIsLoadingDetail(true)
-    setErrorMessage(null)
     setStockError(null)
 
     try {
@@ -320,224 +158,17 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
     }
   }
 
-  async function updateItem(index: number, patch: Partial<OrderFormItem>) {
-    const nextPatch = { ...patch }
-    if (patch.productId) {
-      const productDetail = await ensureProductDetail(patch.productId)
-      nextPatch.cutTypeId = getDefaultCutId(productDetail)
+  function handleSaved(response: OrderDetailResponse) {
+    const wasEditing = formMode.type === 'edit'
+    if (wasEditing) {
+      setSelectedOrder(response.order)
+      setAvailableTransitions(response.transitions)
+      setStockError(null)
     }
-
-    setItems((currentItems) =>
-      currentItems.map((item, itemIndex) => (itemIndex === index ? { ...item, ...nextPatch } : item)),
-    )
+    setFormMode({ type: 'closed' })
+    showToast(`${response.order.orderNumber} ${wasEditing ? 'actualizado' : 'creado'}.`)
+    void refreshLists()
   }
-
-  async function addItem() {
-    const firstProduct = sellableProducts[0]
-    if (!firstProduct) {
-      return
-    }
-
-    const productDetail = await ensureProductDetail(firstProduct.id)
-    setItems((currentItems) => [
-      ...currentItems,
-      { productId: firstProduct.id, cutTypeId: getDefaultCutId(productDetail), quantity: '1' },
-    ])
-  }
-
-  function removeItem(index: number) {
-    setItems((currentItems) => currentItems.filter((_item, itemIndex) => itemIndex !== index))
-  }
-
-  async function handleCreateInlineCustomer() {
-    if (!customerForm.name.trim()) {
-      setErrorMessage('El nombre del cliente es obligatorio.')
-      return
-    }
-
-    setIsSubmittingCustomer(true)
-    setErrorMessage(null)
-
-    try {
-      const response = await createCustomer(
-        {
-          name: customerForm.name.trim(),
-          businessName: emptyToNull(customerForm.businessName),
-          documentNumber: emptyToNull(customerForm.documentNumber),
-          phone: emptyToNull(customerForm.phone),
-          email: emptyToNull(customerForm.email),
-          notes: emptyToNull(customerForm.notes),
-        },
-        token,
-      )
-      showToast('Cliente creado.')
-      setCustomerForm(defaultCustomerForm)
-      setIsCustomerFormOpen(false)
-      await loadOptions()
-      setCustomerId(response.customer.id)
-    } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : 'No se pudo guardar el cliente.')
-    } finally {
-      setIsSubmittingCustomer(false)
-    }
-  }
-
-  async function handleSubmitOrder(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!customerId) {
-      setErrorMessage('Seleccioná un cliente activo.')
-      return
-    }
-    if (items.length === 0) {
-      setErrorMessage('Agregá al menos un producto al pedido.')
-      return
-    }
-    if (items.some((item) => !item.productId || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0)) {
-      setErrorMessage('Cada item debe tener producto y cantidad mayor a 0.')
-      return
-    }
-
-    setIsSubmittingOrder(true)
-    setErrorMessage(null)
-    setStockError(null)
-
-    try {
-      const payload = buildMutationInput(customerId, orderDate, requestedDeliveryDate, notes, items)
-      const response =
-        formMode.type === 'edit'
-          ? await updateOrder(formMode.order.id, payload, token)
-          : await createOrder(payload, token)
-
-      if (isDetailOpen) {
-        setSelectedOrder(response.order)
-        setAvailableTransitions(response.transitions)
-      }
-      setFormMode({ type: 'closed' })
-      showToast(formMode.type === 'edit' ? `${response.order.orderNumber} actualizado.` : `${response.order.orderNumber} creado.`)
-      await refreshLists()
-    } catch (error) {
-      const insufficientStock = getInsufficientStockError(error)
-      if (insufficientStock) {
-        setStockError(insufficientStock)
-      } else {
-        setErrorMessage(error instanceof ApiError ? error.message : 'No se pudo guardar el pedido.')
-      }
-    } finally {
-      setIsSubmittingOrder(false)
-    }
-  }
-
-  const orderForm = (
-      <form id="order-form" className="order-form" onSubmit={handleSubmitOrder}>
-        <section className="order-form__section">
-          <div className="order-form__section-header">
-            <strong>Cliente</strong>
-            <Button type="button" variant="secondary" onClick={() => setIsCustomerFormOpen((current) => !current)}>
-              Nuevo cliente
-            </Button>
-          </div>
-          <label className="field">
-            Cliente
-            <select className="select-input" value={customerId} onChange={(event) => setCustomerId(event.target.value)} required>
-              {customers.length === 0 ? <option value="">Sin clientes activos</option> : null}
-              {customers.map((customer) => (
-                <option key={customer.id} value={customer.id}>{customer.name}</option>
-              ))}
-            </select>
-          </label>
-        </section>
-
-        {isCustomerFormOpen ? (
-          <section className="order-form__section order-form__section--wide">
-            <div className="order-form__section-header"><strong>Alta rapida de cliente</strong></div>
-            <div className="customer-inline-form">
-              <label className="field">Nombre<input value={customerForm.name} maxLength={160} onChange={(event) => setCustomerForm((current) => ({ ...current, name: event.target.value }))} /></label>
-              <label className="field">Razón social<input value={customerForm.businessName} maxLength={160} onChange={(event) => setCustomerForm((current) => ({ ...current, businessName: event.target.value }))} /></label>
-              <label className="field">Documento<input value={customerForm.documentNumber} maxLength={80} onChange={(event) => setCustomerForm((current) => ({ ...current, documentNumber: event.target.value }))} /></label>
-              <label className="field">Teléfono<input value={customerForm.phone} maxLength={80} onChange={(event) => setCustomerForm((current) => ({ ...current, phone: event.target.value }))} /></label>
-              <label className="field">Email<input type="email" value={customerForm.email} maxLength={160} onChange={(event) => setCustomerForm((current) => ({ ...current, email: event.target.value }))} /></label>
-              <label className="field">Notas<input value={customerForm.notes} maxLength={600} onChange={(event) => setCustomerForm((current) => ({ ...current, notes: event.target.value }))} /></label>
-              <div className="products-form__actions">
-                <Button type="button" disabled={isSubmittingCustomer} onClick={() => void handleCreateInlineCustomer()}>{isSubmittingCustomer ? 'Guardando...' : 'Guardar cliente'}</Button>
-              </div>
-            </div>
-          </section>
-        ) : null}
-
-        <section className="order-form__section">
-          <div className="order-form__section-header"><strong>Datos del pedido</strong></div>
-          <label className="field">Fecha<input type="date" value={orderDate} onChange={(event) => setOrderDate(event.target.value)} required /></label>
-          <label className="field">Entrega solicitada<input type="date" value={requestedDeliveryDate} onChange={(event) => setRequestedDeliveryDate(event.target.value)} /></label>
-          <label className="field order-form__notes">Notas<input value={notes} maxLength={600} onChange={(event) => setNotes(event.target.value)} placeholder="Opcional" /></label>
-        </section>
-
-        <section className="order-form__items">
-          <div className="order-form__section-header">
-            <strong>Ítems</strong>
-            <Button type="button" variant="secondary" onClick={() => void addItem()} disabled={sellableProducts.length === 0}>Agregar producto</Button>
-          </div>
-          {items.length === 0 ? <p>No hay productos vendibles activos para agregar.</p> : null}
-          {items.map((item, index) => {
-            const product = productDetailsById[item.productId]
-            const activeCuts = getActiveCutOptions(product)
-            const selectedCut = activeCuts.find((option) => option.cutTypeId === item.cutTypeId)
-            const effectivePrice = getEffectivePrice(product, selectedCut)
-            const subtotal = Number(item.quantity) * effectivePrice
-
-            return (
-              <div className="order-item-row" key={`${index}:${item.productId}`}>
-                <label className="field">
-                  Producto
-                  <select className="select-input" value={item.productId} onChange={(event) => void updateItem(index, { productId: event.target.value })} required>
-                    {sellableProducts.map((productOption) => (
-                      <option key={productOption.id} value={productOption.id}>{productOption.name}</option>
-                    ))}
-                  </select>
-                </label>
-                {activeCuts.length > 0 ? (
-                  <label className="field">
-                    Corte
-                    <select className="select-input" value={item.cutTypeId} onChange={(event) => void updateItem(index, { cutTypeId: event.target.value })} required>
-                      {activeCuts.map((cut) => (
-                        <option key={cut.id} value={cut.cutTypeId}>{cut.cutTypeName}</option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <span className="order-item-row__muted">Sin corte</span>
-                )}
-                <label className="field">
-                  Cantidad
-                  <input type="number" min="0.001" step="0.001" value={item.quantity} onChange={(event) => void updateItem(index, { quantity: event.target.value })} required />
-                </label>
-                <span className="order-item-row__subtotal">
-                  {formatMoney(effectivePrice)}
-                  <small>{product ? `/${productUnitLabelByKey[product.unit]}` : ''}</small>
-                </span>
-                <span className="order-item-row__subtotal">
-                  {formatMoney(Number.isFinite(subtotal) ? subtotal : 0)}
-                  <small>Subtotal</small>
-                </span>
-                <Button type="button" variant="secondary" disabled={items.length === 1} onClick={() => removeItem(index)}>Quitar</Button>
-              </div>
-            )
-          })}
-        </section>
-
-        <div className="order-form__summary">
-          <span>Total</span>
-          <strong>{formatMoney(formTotal)}</strong>
-        </div>
-
-        {formMode.type === 'edit' && formMode.order.warehouseId && formMode.order.status === 'confirmed' ? (
-          <p className="purchase-detail-notes">
-            El pedido tiene stock reservado en {formMode.order.warehouseName}: al guardar se ajusta la reserva.
-          </p>
-        ) : null}
-        {stockError ? <StockShortageNotice error={stockError} /> : null}
-        {errorMessage ? <p className="members-message members-message--error" role="alert">{errorMessage}</p> : null}
-      </form>
-  )
 
   // ---------- Mision 9.1: tablero, detalle en panel, avisos cortos ----------
 
@@ -773,34 +404,26 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
             setStockError(null)
           }}
           pendingStatus={pendingStatus}
-          stockError={formMode.type === 'closed' ? stockError : null}
+          stockError={stockError}
           errorMessage={detailError}
           onAdvance={(nextStatus) => void handleStatusChange(nextStatus)}
           onCancel={(reason) => handleStatusChange('cancelled', reason)}
           onEdit={() => {
-            if (selectedOrder) void openEditForm(selectedOrder)
+            if (selectedOrder) setFormMode({ type: 'edit', order: selectedOrder })
           }}
           onClose={closeDetail}
         />
       ) : null}
 
-      <Modal
-        open={isFormOpen}
-        onClose={() => setFormMode({ type: 'closed' })}
-        variant="drawer"
-        size="lg"
-        title={formMode.type === 'edit' ? `Editar ${formMode.order.orderNumber}` : 'Nuevo pedido'}
-        footer={
-          <div className="order-sheet__footer">
-            <Button type="button" variant="secondary" onClick={() => setFormMode({ type: 'closed' })}>Cerrar</Button>
-            <Button type="submit" form="order-form" disabled={isSubmittingOrder || customers.length === 0 || sellableProducts.length === 0}>
-              {isSubmittingOrder ? 'Guardando…' : formMode.type === 'edit' ? 'Guardar cambios' : `Guardar pedido · ${formatMoney(formTotal)}`}
-            </Button>
-          </div>
-        }
-      >
-        {isFormOpen ? orderForm : null}
-      </Modal>
+      {isFormOpen ? (
+        <OrderFormModal
+          token={token}
+          order={formMode.type === 'edit' ? formMode.order : null}
+          today={board?.today ?? localToday()}
+          onClose={() => setFormMode({ type: 'closed' })}
+          onSaved={handleSaved}
+        />
+      ) : null}
 
       {toast ? (
         <div key={toast.id} className={`toast toast--${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>

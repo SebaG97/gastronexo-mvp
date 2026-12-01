@@ -23,12 +23,16 @@ import {
   insufficientStockBody,
   normalizeOptionalText,
   nullableIsoDate,
+  orderFulfillmentSchema,
   orderItemSchema,
+  orderPaymentMethodSchema,
   orderStatuses,
   prepareOrderItems,
   replaceOrderItems,
   reservedStatuses,
+  resolveFulfillment,
   toIsoDate,
+  type CurrentDelivery,
   type OrderStatus,
 } from './orders.service.js'
 const orderIdParamsSchema = z.object({
@@ -51,6 +55,8 @@ const createOrderSchema = z.object({
   orderDate: z.coerce.date().optional(),
   requestedDeliveryDate: z.coerce.date().nullable().optional(),
   notes: z.string().trim().max(600).nullable().optional(),
+  fulfillment: orderFulfillmentSchema.optional(),
+  paymentMethod: orderPaymentMethodSchema.optional(),
   items: z.array(orderItemSchema).min(1).max(300),
 })
 
@@ -60,6 +66,8 @@ const updateOrderSchema = z
     orderDate: z.coerce.date().optional(),
     requestedDeliveryDate: z.coerce.date().nullable().optional(),
     notes: z.string().trim().max(600).nullable().optional(),
+    fulfillment: orderFulfillmentSchema.optional(),
+    paymentMethod: orderPaymentMethodSchema.optional(),
     items: z.array(orderItemSchema).min(1).max(300).optional(),
   })
   .refine((input) => Object.keys(input).length > 0, {
@@ -273,6 +281,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           abortTransaction(prepared.statusCode, { message: prepared.message })
         }
 
+        const delivery = await resolveFulfillment(client, organizationId, input.fulfillment ?? null)
         const orderNumber = await getNextOrderNumber(client, organizationId)
         const orderResult = await client.query<{ id: string }>(
           `INSERT INTO orders (
@@ -284,9 +293,16 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
              notes,
              subtotal,
              total,
-             created_by
+             created_by,
+             fulfillment_type,
+             delivery_zone_id,
+             delivery_zone_name,
+             delivery_fee,
+             delivery_address,
+             delivery_reference,
+             payment_method
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
            RETURNING id`,
           [
             organizationId,
@@ -296,8 +312,15 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
             nullableIsoDate(input.requestedDeliveryDate),
             normalizeOptionalText(input.notes),
             prepared.subtotal,
-            prepared.total,
+            Number((prepared.total + delivery.fee).toFixed(2)),
             userId,
+            delivery.type,
+            delivery.zoneId,
+            delivery.zoneName,
+            delivery.fee,
+            delivery.address,
+            delivery.reference,
+            input.paymentMethod ?? null,
           ],
         )
 
@@ -329,8 +352,16 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       const organizationId = request.organizationAccess!.organization.id
 
       return withTransaction(async (client) => {
-        const currentResult = await client.query<{ status: OrderStatus; warehouseId: string | null }>(
-          `SELECT status, warehouse_id AS "warehouseId"
+        const currentResult = await client.query<
+          CurrentDelivery & { status: OrderStatus; warehouseId: string | null }
+        >(
+          `SELECT
+             status,
+             warehouse_id AS "warehouseId",
+             fulfillment_type AS "fulfillmentType",
+             delivery_zone_id AS "deliveryZoneId",
+             delivery_zone_name AS "deliveryZoneName",
+             delivery_fee::text AS "deliveryFee"
            FROM orders
            WHERE organization_id = $1
              AND id = $2
@@ -355,7 +386,6 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
         }
 
         let nextSubtotal: number | null = null
-        let nextTotal: number | null = null
         if (input.items) {
           // Un pedido confirmado tiene stock reservado: se libera la reserva de los items
           // actuales y se reserva la de los nuevos en la misma transaccion (todo o nada).
@@ -393,7 +423,6 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           }
 
           nextSubtotal = itemsResult.subtotal
-          nextTotal = itemsResult.total
         }
 
         const assignments: string[] = ['updated_at = NOW()']
@@ -415,12 +444,41 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
           params.push(normalizeOptionalText(input.notes))
           assignments.push(`notes = $${params.length}`)
         }
-        if (nextSubtotal !== null && nextTotal !== null) {
+        if (input.paymentMethod !== undefined) {
+          params.push(input.paymentMethod)
+          assignments.push(`payment_method = $${params.length}`)
+          // "Paga con" solo tiene sentido en efectivo.
+          if (input.paymentMethod !== 'cash') assignments.push('cash_change_for = NULL')
+        }
+
+        // El total es siempre productos + envio. En un UPDATE las columnas valen lo que tenian
+        // antes: si una de las dos partes cambia, se usa el valor nuevo y no la columna.
+        let subtotalSql = 'subtotal'
+        let deliveryFeeSql = 'delivery_fee'
+        if (nextSubtotal !== null) {
           params.push(nextSubtotal)
-          assignments.push(`subtotal = $${params.length}`)
-          // Pedidos de la tienda: el costo de envio se mantiene al editar los items.
-          params.push(nextTotal)
-          assignments.push(`total = $${params.length}::numeric + delivery_fee`)
+          subtotalSql = `$${params.length}::numeric`
+          assignments.push(`subtotal = ${subtotalSql}`)
+        }
+        if (input.fulfillment !== undefined) {
+          const delivery = await resolveFulfillment(client, organizationId, input.fulfillment, currentOrder)
+          params.push(delivery.fee)
+          deliveryFeeSql = `$${params.length}::numeric`
+          assignments.push(`delivery_fee = ${deliveryFeeSql}`)
+          const columns: Array<[string, string | null]> = [
+            ['fulfillment_type', delivery.type],
+            ['delivery_zone_id', delivery.zoneId],
+            ['delivery_zone_name', delivery.zoneName],
+            ['delivery_address', delivery.address],
+            ['delivery_reference', delivery.reference],
+          ]
+          for (const [column, value] of columns) {
+            params.push(value)
+            assignments.push(`${column} = $${params.length}`)
+          }
+        }
+        if (nextSubtotal !== null || input.fulfillment !== undefined) {
+          assignments.push(`total = ${subtotalSql} + ${deliveryFeeSql}`)
         }
 
         await client.query(

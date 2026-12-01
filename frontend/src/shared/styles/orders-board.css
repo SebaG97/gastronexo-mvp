@@ -944,3 +944,335 @@ html:has(dialog.modal[open]) {
 .orders-page {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* ---------- Mision 9.3: nuevo pedido paso a paso ---------- */
+
+.order-wizard__stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+}
+
+.order-wizard__stack p {
+  margin: 0;
+}
+
+.order-wizard__columns,
+.order-wizard__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+
+.order-wizard__wide {
+  grid-column: 1 / -1;
+}
+
+.order-wizard__heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.order-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.order-steps__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px;
+  border: 0;
+  border-bottom: 3px solid var(--sys-border);
+  color: var(--sys-text-muted);
+  background: transparent;
+  font-size: 0.85rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.order-steps__item--active {
+  border-bottom-color: var(--sys-primary);
+  color: var(--sys-primary);
+}
+
+.order-wizard__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 10px;
+  color: var(--sys-text-muted);
+  background: var(--sys-bg);
+}
+
+.order-wizard__search:focus-within {
+  border-color: var(--sys-primary);
+}
+
+/* 16px: con menos, iOS hace zoom al tocar el campo. */
+.order-wizard__search input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  outline: none;
+  color: var(--sys-text);
+  background: transparent;
+  font-size: 16px;
+}
+
+.order-wizard__results,
+.order-wizard__lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-wizard__results--products {
+  max-height: 56vh;
+  overflow-y: auto;
+}
+
+.order-wizard__option,
+.order-wizard__create {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 10px;
+  color: var(--sys-text);
+  background: var(--sys-surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.order-wizard__option {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.order-wizard__option span {
+  color: var(--sys-text-muted);
+  font-size: 0.85rem;
+}
+
+.order-wizard__option--product {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.order-wizard__option--product svg {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  color: var(--sys-primary);
+}
+
+.order-wizard__option:hover:not(:disabled),
+.order-wizard__create:hover {
+  background: var(--sys-bg);
+}
+
+.order-wizard__option--active {
+  border-color: var(--sys-primary);
+  background: var(--sys-info-bg);
+}
+
+.order-wizard__create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-style: dashed;
+  color: var(--sys-primary);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.order-wizard__selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-wizard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.order-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 10px;
+}
+
+.order-line__top,
+.order-line__bottom,
+.order-review__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.order-review__title {
+  margin-bottom: 8px;
+}
+
+.order-line__top span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.order-line__top small {
+  color: var(--sys-text-muted);
+}
+
+.order-line__bottom > strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.order-line__stepper {
+  display: flex;
+  gap: 4px;
+}
+
+.order-line__stepper input {
+  width: 72px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  color: var(--sys-text);
+  background: var(--sys-bg);
+  font-size: 16px;
+  text-align: center;
+  appearance: textfield;
+}
+
+.order-line__stepper input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.order-line__stepper input[aria-invalid='true'] {
+  border-color: var(--sys-danger);
+}
+
+.order-line__button {
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  color: var(--sys-text);
+  background: var(--sys-surface);
+  cursor: pointer;
+}
+
+.order-line__button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.order-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.order-choice legend,
+.order-choice__legend {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.order-choice__legend {
+  margin-bottom: 0;
+}
+
+.order-choice__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--sys-border);
+  border-radius: 10px;
+  color: var(--sys-text);
+  background: var(--sys-surface);
+  cursor: pointer;
+}
+
+.order-choice__option--active {
+  border-color: var(--sys-primary);
+  background: var(--sys-info-bg);
+  font-weight: 650;
+}
+
+.order-wizard__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.order-wizard__footer .button {
+  min-height: 46px;
+}
+
+.order-wizard__error {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--sys-danger);
+  font-weight: 650;
+}
+
+.order-wizard__next {
+  min-width: 220px;
+}
+
+@media (max-width: 760px) {
+  .order-wizard__columns,
+  .order-wizard__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* La lista hace scroll aparte, asi lo que ya esta en el pedido queda cerca. */
+  .order-wizard__results--products {
+    max-height: 38vh;
+  }
+
+  .order-steps__item {
+    flex-direction: column;
+    gap: 0;
+    font-size: 0.78rem;
+  }
+
+  .order-wizard__next {
+    flex: 1;
+    min-width: 0;
+  }
+}

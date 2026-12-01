@@ -174,6 +174,8 @@ export type ProductCutOptionsListResponse = {
 export type ProductsStatusFilter = 'active' | 'inactive' | 'all'
 
 export type ProductsListRequest = {
+  /** Solo los que se pueden vender. */
+  sellable?: boolean
   q?: string
   status?: ProductsStatusFilter
   productType?: ProductType
@@ -559,6 +561,7 @@ export type OrderDetail = Omit<Order, 'itemCount'> & {
   notes: string | null
   createdBy: string | null
   createdByUserName: string | null
+  deliveryZoneId: string | null
   deliveryZoneName: string | null
   deliveryAddress: string | null
   deliveryReference: string | null
@@ -637,7 +640,14 @@ export type OrdersListResponse = {
   }
 }
 
+// Mision 9.3: entrega de un pedido de la consola. null = a coordinar.
+export type OrderFulfillmentInput =
+  | { type: 'pickup' }
+  | { type: 'delivery'; deliveryZoneId: string | null; address: string; reference: string | null }
+
 export type OrderMutationInput = {
+  fulfillment?: OrderFulfillmentInput | null
+  paymentMethod?: StorefrontPaymentMethod | null
   customerId: string
   orderDate?: string
   requestedDeliveryDate?: string | null
@@ -1017,6 +1027,9 @@ export async function getProducts(query: ProductsListRequest, token: string) {
   }
   if (query.productType) {
     searchParams.set('productType', query.productType)
+  }
+  if (query.sellable) {
+    searchParams.set('sellable', 'true')
   }
   if (query.page !== undefined) {
     searchParams.set('page', String(query.page))

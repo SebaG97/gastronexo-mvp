@@ -15,6 +15,8 @@ const listProductsQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   status: z.enum(['active', 'inactive', 'all']).default('active'),
   productType: productTypeSchema.optional(),
+  // Mision 9.3: buscador de productos del pedido.
+  sellable: z.literal('true').optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 })
@@ -206,6 +208,10 @@ export const productsRoutes: FastifyPluginAsync = async (app) => {
       if (query.productType) {
         params.push(query.productType)
         whereClauses.push(`p.product_type = $${params.length}`)
+      }
+
+      if (query.sellable) {
+        whereClauses.push('p.is_sellable = true')
       }
 
       if (searchTerm) {
