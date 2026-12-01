@@ -107,6 +107,8 @@ export class StoreApiError extends Error {
     readonly code: string | null,
     message: string,
     readonly quote: Quote | null,
+    /** Pedido que ya se habia guardado con otros datos (code: order_already_created). */
+    readonly savedOrder: { orderNumber: string; publicToken: string } | null = null,
   ) {
     super(message)
   }
@@ -129,7 +131,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       response.status === 503
         ? 'La tienda está con mucha demanda. Probá de nuevo en unos segundos.'
         : (body.message ?? 'Algo salió mal. Probá de nuevo.')
-    throw new StoreApiError(response.status, body.code ?? null, message, body.quote ?? null)
+    throw new StoreApiError(response.status, body.code ?? null, message, body.quote ?? null, body.order ?? null)
   }
   return body as T
 }

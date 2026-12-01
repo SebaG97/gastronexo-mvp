@@ -30,8 +30,8 @@ import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { LoginView } from './components/LoginView'
 import { SystemShell, type AppSection } from './components/SystemShell'
 
-const sectionMetadata: Record<AppSection, { title: string; action: string }> = {
-  dashboard: { title: 'Dashboard', action: 'Ver reporte' },
+const sectionMetadata: Record<AppSection, { title: string; action?: string }> = {
+  dashboard: { title: 'Dashboard' },
   products: { title: 'Productos', action: 'Nuevo producto' },
   cutTypes: { title: 'Tipos de corte', action: 'Nuevo tipo' },
   customers: { title: 'Clientes', action: 'Nuevo cliente' },
@@ -42,22 +42,9 @@ const sectionMetadata: Record<AppSection, { title: string; action: string }> = {
   // Una venta es un pedido entregado: la accion lleva a crear un pedido.
   sales: { title: 'Ventas', action: 'Nuevo pedido' },
   stock: { title: 'Stock', action: 'Ajustar stock' },
-  members: { title: 'Miembros', action: 'Gestionar accesos' },
+  members: { title: 'Miembros' },
   storefront: { title: 'Tienda online', action: 'Ir a pedidos' },
 }
-
-const sectionsWithPrimaryAction: AppSection[] = [
-  'products',
-  'cutTypes',
-  'customers',
-  'orders',
-  'purchases',
-  'production',
-  'waste',
-  'sales',
-  'stock',
-  'storefront',
-]
 
 export function App() {
   const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>(
@@ -334,13 +321,8 @@ export function App() {
   }
 
   const metadata = sectionMetadata[activeSection]
-  const isPrimaryActionImplemented = sectionsWithPrimaryAction.includes(activeSection)
   const canWrite = session.organization.capabilities.canWriteProducts
-  const primaryActionDisabledReason = !isPrimaryActionImplemented
-    ? 'Próximamente'
-    : !canWrite
-      ? 'Requiere permisos de owner, admin u operator.'
-      : undefined
+  const primaryActionDisabledReason = canWrite ? undefined : 'Requiere permisos de owner, admin u operator.'
   const isPrimaryActionDisabled = primaryActionDisabledReason !== undefined
 
   function handlePrimaryAction() {

@@ -61,7 +61,8 @@ const navigation: NavigationItem[] = [
 type SystemShellProps = {
   activeSection: AppSection
   title: string
-  primaryAction: string
+  /** Sin accion principal, la pantalla no muestra el boton. */
+  primaryAction?: string
   isPrimaryActionDisabled?: boolean
   primaryActionDisabledReason?: string
   children: ReactNode
@@ -205,19 +206,21 @@ export function SystemShell({
             <button aria-label="Cerrar sesión" className="icon-button" onClick={onLogout} type="button">
               <LogOut size={17} />
             </button>
-            {isPrimaryActionDisabled && primaryActionDisabledReason ? (
+            {primaryAction && isPrimaryActionDisabled && primaryActionDisabledReason ? (
               <span className="topbar__action-hint" id="primary-action-hint">
                 {primaryActionDisabledReason}
               </span>
             ) : null}
-            <Button
-              disabled={isPrimaryActionDisabled}
-              onClick={onPrimaryAction}
-              title={isPrimaryActionDisabled ? primaryActionDisabledReason : undefined}
-              aria-describedby={isPrimaryActionDisabled ? 'primary-action-hint' : undefined}
-            >
-              {primaryAction}
-            </Button>
+            {primaryAction ? (
+              <Button
+                disabled={isPrimaryActionDisabled}
+                onClick={onPrimaryAction}
+                title={isPrimaryActionDisabled ? primaryActionDisabledReason : undefined}
+                aria-describedby={isPrimaryActionDisabled ? 'primary-action-hint' : undefined}
+              >
+                {primaryAction}
+              </Button>
+            ) : null}
           </div>
         </header>
         {organizationSwitchError ? (

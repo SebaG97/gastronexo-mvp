@@ -21,6 +21,7 @@ npm run demo    # opcional, con dev corriendo: cuenta demo con tienda, productos
 - Cuenta demo: `demo@gastronexo.test` / `demo-gastronexo-123`. Tienda: `http://localhost:5173/tienda/mercado-demo`.
 - `npm run vista-previa` (con dev corriendo y la carpeta `material-cliente/`): tienda de vista previa del cliente con sus fotos y su logo, con precios de ejemplo. Ver `docs/mision-8.9-vista-previa-cliente.md`.
 - Para tu propio negocio, en la pantalla de ingreso elegí **Crear cuenta para tu negocio**.
+- `npm run qa` (con Docker abierto): pruebas de punta a punta, en bases descartables. No usa tus datos. Ver [`qa/README.md`](qa/README.md).
 - Otros comandos desde la raíz: `npm run build` (backend y frontend) y `npm run db:migrate`.
 
 La documentación de diseño, alcance y de cada misión está en `docs/`.

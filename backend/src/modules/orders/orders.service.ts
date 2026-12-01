@@ -165,6 +165,9 @@ export function isIdempotencyConflict(error: unknown) {
   )
 }
 
+/** Huella de los datos de un pedido: permite saber si un reintento trae cambios. */
+export const hashOrderInput = (input: unknown) => createHash('sha256').update(JSON.stringify(input)).digest('hex')
+
 export type OrderAttempt = { key: string; hash: string }
 
 /**
@@ -175,7 +178,7 @@ export function buildOrderAttempt(header: unknown, userId: string, input: unknow
   if (header === undefined) return null
   return {
     key: `console:${userId}:${idempotencyKeySchema.parse(header)}`,
-    hash: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+    hash: hashOrderInput(input),
   }
 }
 

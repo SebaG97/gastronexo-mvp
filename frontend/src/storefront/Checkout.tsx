@@ -61,6 +61,7 @@ export function Checkout({
   const [step, setStep] = useState(0)
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [savedOrderToken, setSavedOrderToken] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [attemptKey, setAttemptKey] = useState(newAttemptKey)
   const [form, setForm] = useState<Form>(() => ({
@@ -133,6 +134,7 @@ export function Checkout({
       }
     }
     setSubmitError(null)
+    setSavedOrderToken(null)
     setStep(target)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -149,6 +151,7 @@ export function Checkout({
 
     setIsSubmitting(true)
     setSubmitError(null)
+    setSavedOrderToken(null)
     try {
       window.localStorage.setItem(
         contactStorageKey,
@@ -192,6 +195,7 @@ export function Checkout({
     } catch (error) {
       setIsSubmitting(false)
       if (error instanceof StoreApiError) {
+        setSavedOrderToken(error.savedOrder?.publicToken ?? null)
         if (error.quote) {
           cart.syncWithQuote(error.quote)
         }
@@ -410,9 +414,14 @@ export function Checkout({
           )}
 
           {submitError && (
-            <p className="sf-alert" role="alert">
-              {submitError}
-            </p>
+            <div className="sf-alert" role="alert">
+              {submitError}{' '}
+              {savedOrderToken && (
+                <button type="button" className="sf-link" onClick={() => onPlaced(savedOrderToken)}>
+                  Ver el pedido guardado
+                </button>
+              )}
+            </div>
           )}
 
           <button
