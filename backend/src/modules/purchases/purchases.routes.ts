@@ -25,7 +25,7 @@ const createPurchaseSchema = z.object({
   invoiceNumber: z.string().trim().min(1).max(120),
   purchaseDate: z.coerce.date(),
   paymentMethod: z.string().trim().min(1).max(60),
-  notes: z.string().trim().max(600).optional(),
+  notes: z.string().trim().max(600).nullable().optional(),
   items: z
     .array(
       z.object({
@@ -61,8 +61,8 @@ function toIsoDate(value: Date) {
   return value.toISOString().slice(0, 10)
 }
 
-function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) {
+function normalizeOptionalText(value: string | null | undefined) {
+  if (value === undefined || value === null) {
     return null
   }
 

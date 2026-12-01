@@ -16,11 +16,11 @@ const supplierIdParamsSchema = z.object({
 
 const createSupplierSchema = z.object({
   name: z.string().trim().min(2).max(160),
-  taxId: z.string().trim().max(80).optional(),
-  phone: z.string().trim().max(80).optional(),
-  email: z.string().trim().email().max(160).optional(),
-  address: z.string().trim().max(240).optional(),
-  notes: z.string().trim().max(600).optional(),
+  taxId: z.string().trim().max(80).nullable().optional(),
+  phone: z.string().trim().max(80).nullable().optional(),
+  email: z.string().trim().email().max(160).nullable().optional(),
+  address: z.string().trim().max(240).nullable().optional(),
+  notes: z.string().trim().max(600).nullable().optional(),
 })
 
 const updateSupplierSchema = z
