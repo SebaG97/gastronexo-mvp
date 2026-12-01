@@ -18,10 +18,12 @@ import {
   type OrdersBoardResponse,
   type Warehouse,
 } from '../../shared/lib/auth-api'
+import { formatDateOnly, localToday } from '../../shared/lib/dates'
+import { KitchenTicketModal } from './KitchenTicketModal'
 import { OrderDetailSheet } from './OrderDetailSheet'
 import { OrderFormModal } from './OrderFormModal'
 import { OrdersBoard } from './OrdersBoard'
-import { formatMoney, localToday, statusLabelByKey, statusToneByKey } from './orders-format'
+import { formatMoney, statusLabelByKey, statusToneByKey } from './orders-format'
 
 const PAGE_SIZE = 10
 
@@ -67,6 +69,7 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
   const [isLoadingBoard, setIsLoadingBoard] = useState(true)
   const [boardError, setBoardError] = useState<string | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
+  const [ticketOrderId, setTicketOrderId] = useState<string | null>(null)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error'; id: number } | null>(null)
@@ -367,7 +370,7 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
                       <span>{order.customerName}</span>
                     </span>
                     <span className="orders-history__meta">
-                      {new Date(order.orderDate).toLocaleDateString('es-PY')} · {order.channel === 'storefront' ? 'Tienda' : 'Interno'} · {order.itemCount} {order.itemCount === 1 ? 'producto' : 'productos'}
+                      {formatDateOnly(order.orderDate)} · {order.channel === 'storefront' ? 'Tienda' : 'Interno'} · {order.itemCount} {order.itemCount === 1 ? 'producto' : 'productos'}
                     </span>
                     <span className="orders-history__end">
                       <strong>{formatMoney(order.total)}</strong>
@@ -411,6 +414,7 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
           onEdit={() => {
             if (selectedOrder) setFormMode({ type: 'edit', order: selectedOrder })
           }}
+          onPrint={() => setTicketOrderId(selectedOrder?.id ?? null)}
           onClose={closeDetail}
         />
       ) : null}
@@ -420,9 +424,17 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
           token={token}
           order={formMode.type === 'edit' ? formMode.order : null}
           today={board?.today ?? localToday()}
-          onClose={() => setFormMode({ type: 'closed' })}
+          onClose={() => {
+            setFormMode({ type: 'closed' })
+            // Un intento sin respuesta pudo haberse guardado: que aparezca en el tablero.
+            void refreshLists()
+          }}
           onSaved={handleSaved}
         />
+      ) : null}
+
+      {ticketOrderId ? (
+        <KitchenTicketModal token={token} orderId={ticketOrderId} onClose={() => setTicketOrderId(null)} />
       ) : null}
 
       {toast ? (

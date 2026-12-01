@@ -115,6 +115,12 @@ export function toFulfillmentInput(delivery: DraftDelivery): OrderFulfillmentInp
   }
 }
 
+/** Identifica un pedido nuevo: reintentar con la misma clave no lo duplica. */
+export function newAttemptKey() {
+  // randomUUID solo existe con HTTPS o en localhost.
+  return 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
 type SearchState<T> = { data: T | null; isLoading: boolean; hasError: boolean }
 
 /** Busca en el servidor al dejar de escribir e ignora las respuestas que llegan tarde. */

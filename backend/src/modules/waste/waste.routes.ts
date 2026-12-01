@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
+import { businessToday } from '../../business-date.js'
 import { pool } from '../../db/pool.js'
 import { abortTransaction, withTransaction, type DbClient } from '../../db/transaction.js'
 import { requireOrganizationRole } from '../../security/authorization.js'
@@ -45,12 +46,6 @@ const idParamsSchema = z.object({ id: z.string().uuid() })
 
 const roundQuantity = (value: number) => Number(value.toFixed(3))
 const roundMoney = (value: number) => Number(value.toFixed(2))
-
-function todayIso() {
-  // Fecha local del servidor (la operacion es en una sola zona horaria).
-  const now = new Date()
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
-}
 
 async function getNextWasteNumber(client: DbClient, organizationId: string) {
   const result = await client.query<{ nextNumber: number }>(
@@ -179,8 +174,8 @@ export const wasteRoutes: FastifyPluginAsync = async (app) => {
     const input = createSchema.parse(request.body)
     const organizationId = request.organizationAccess!.organization.id
     const userId = request.organizationAccess!.user.id
-    const occurredOn = input.occurredOn ?? todayIso()
-    if (occurredOn > todayIso()) {
+    const occurredOn = input.occurredOn ?? businessToday()
+    if (occurredOn > businessToday()) {
       return reply.code(400).send({ message: 'La fecha de la merma no puede ser futura.', code: 'future_date' })
     }
 

@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { businessToday } from '../../business-date.js'
 import { abortTransaction, type DbClient } from '../../db/transaction.js'
 import { aggregateByProduct, type StockShortage } from '../inventory/stock-ledger.js'
 
@@ -121,7 +123,7 @@ type CutOptionRow = {
 }
 
 export function toIsoDate(value: Date | undefined) {
-  return (value ?? new Date()).toISOString().slice(0, 10)
+  return value ? value.toISOString().slice(0, 10) : businessToday()
 }
 
 export function nullableIsoDate(value: Date | null | undefined) {
@@ -148,6 +150,58 @@ export async function getNextOrderNumber(client: DbClient, organizationId: strin
   )
 
   return `PED-${String(result.rows[0].nextNumber).padStart(6, '0')}`
+}
+
+export const idempotencyKeySchema = z.string().trim().min(8).max(100)
+
+export function isIdempotencyConflict(error: unknown) {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === '23505' &&
+    'constraint' in error &&
+    error.constraint === 'orders_org_idempotency_key_unique'
+  )
+}
+
+export type OrderAttempt = { key: string; hash: string }
+
+/**
+ * Mision 9.4: intento de crear un pedido desde la consola. La clave incluye al usuario, asi no se
+ * cruza con las de otras personas ni con las de la tienda, que usan la misma columna.
+ */
+export function buildOrderAttempt(header: unknown, userId: string, input: unknown): OrderAttempt | null {
+  if (header === undefined) return null
+  return {
+    key: `console:${userId}:${idempotencyKeySchema.parse(header)}`,
+    hash: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+  }
+}
+
+/**
+ * Pedido que ya creo este intento, o null. Si los datos cambiaron desde entonces se corta con 409:
+ * devolver el pedido viejo como si fuera el nuevo perderia los cambios sin avisar.
+ */
+export async function findOrderByAttempt(client: DbClient, organizationId: string, attempt: OrderAttempt) {
+  const result = await client.query<{ id: string; orderNumber: string; hash: string | null }>(
+    `SELECT id, order_number AS "orderNumber", idempotency_hash AS hash
+     FROM orders
+     WHERE organization_id = $1 AND idempotency_key = $2`,
+    [organizationId, attempt.key],
+  )
+  if (!result.rowCount) return null
+
+  const { id, orderNumber, hash } = result.rows[0]
+  if (hash !== attempt.hash) {
+    abortTransaction(409, {
+      message: `Este pedido ya se había guardado como ${orderNumber}, sin los últimos cambios. Cerrá esta ventana y editá ${orderNumber}.`,
+      code: 'order_already_created',
+      orderId: id,
+      orderNumber,
+    })
+  }
+  return getOrderById(client, organizationId, id)
 }
 
 export async function ensureActiveCustomer(client: DbClient, organizationId: string, customerId: string) {

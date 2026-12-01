@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { pool } from '../../db/pool.js'
 import { config } from '../../config.js'
+import { businessToday } from '../../business-date.js'
 import { abortTransaction, withTransaction } from '../../db/transaction.js'
 import { requireOrganizationRole } from '../../security/authorization.js'
 import {
@@ -13,14 +14,17 @@ import {
 } from '../inventory/stock-ledger.js'
 import {
   allowedTransitions,
+  buildOrderAttempt,
   editableStatuses,
   ensureActiveCustomer,
+  findOrderByAttempt,
   findWarehouseForOrder,
   getNextOrderNumber,
   getOrderById,
   getOrderStockRequirements,
   getWarehouseName,
   insufficientStockBody,
+  isIdempotencyConflict,
   normalizeOptionalText,
   nullableIsoDate,
   orderFulfillmentSchema,
@@ -139,7 +143,7 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
          ORDER BY o.created_at ASC`,
         [organizationId, config.BUSINESS_TIMEZONE, BOARD_ACTIVE_LIMIT],
       )
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: config.BUSINESS_TIMEZONE }).format(new Date())
+      const today = businessToday()
       return { orders: result.rows, today, truncated: result.rows.length >= BOARD_ACTIVE_LIMIT }
     },
   )
@@ -270,76 +274,102 @@ export const ordersRoutes: FastifyPluginAsync = async (app) => {
       const organizationId = request.organizationAccess!.organization.id
       const userId = request.organizationAccess!.user.id
 
-      const order = await withTransaction(async (client) => {
-        const customerCheck = await ensureActiveCustomer(client, organizationId, input.customerId)
-        if (!customerCheck.ok) {
-          abortTransaction(customerCheck.statusCode, { message: customerCheck.message })
+      const attempt = buildOrderAttempt(request.headers['idempotency-key'], userId, input)
+
+      const replay = async () => {
+        const existing = attempt ? await findOrderByAttempt(pool, organizationId, attempt) : null
+        if (!existing) return null
+        return {
+          order: existing,
+          transitions: allowedTransitions[existing.status as OrderStatus],
+          replayed: true,
         }
+      }
 
-        const prepared = await prepareOrderItems(client, organizationId, input.items)
-        if (!prepared.ok) {
-          abortTransaction(prepared.statusCode, { message: prepared.message })
-        }
+      const previous = await replay()
+      if (previous) return reply.code(200).send(previous)
 
-        const delivery = await resolveFulfillment(client, organizationId, input.fulfillment ?? null)
-        const orderNumber = await getNextOrderNumber(client, organizationId)
-        const orderResult = await client.query<{ id: string }>(
-          `INSERT INTO orders (
-             organization_id,
-             order_number,
-             customer_id,
-             order_date,
-             requested_delivery_date,
-             notes,
-             subtotal,
-             total,
-             created_by,
-             fulfillment_type,
-             delivery_zone_id,
-             delivery_zone_name,
-             delivery_fee,
-             delivery_address,
-             delivery_reference,
-             payment_method
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-           RETURNING id`,
-          [
-            organizationId,
-            orderNumber,
-            input.customerId,
-            toIsoDate(input.orderDate),
-            nullableIsoDate(input.requestedDeliveryDate),
-            normalizeOptionalText(input.notes),
-            prepared.subtotal,
-            Number((prepared.total + delivery.fee).toFixed(2)),
-            userId,
-            delivery.type,
-            delivery.zoneId,
-            delivery.zoneName,
-            delivery.fee,
-            delivery.address,
-            delivery.reference,
-            input.paymentMethod ?? null,
-          ],
-        )
+      try {
+        const order = await withTransaction(async (client) => {
+          const customerCheck = await ensureActiveCustomer(client, organizationId, input.customerId)
+          if (!customerCheck.ok) {
+            abortTransaction(customerCheck.statusCode, { message: customerCheck.message })
+          }
 
-        const orderId = orderResult.rows[0].id
-        const itemsResult = await replaceOrderItems(client, organizationId, orderId, input.items)
-        if (!itemsResult.ok) {
-          abortTransaction(itemsResult.statusCode, { message: itemsResult.message })
-        }
+          const prepared = await prepareOrderItems(client, organizationId, input.items)
+          if (!prepared.ok) {
+            abortTransaction(prepared.statusCode, { message: prepared.message })
+          }
 
-        await client.query(
-          `INSERT INTO order_status_history (order_id, from_status, to_status, changed_by)
-           VALUES ($1, NULL, 'new', $2)`,
-          [orderId, userId],
-        )
+          const delivery = await resolveFulfillment(client, organizationId, input.fulfillment ?? null)
+          const orderNumber = await getNextOrderNumber(client, organizationId)
+          const orderResult = await client.query<{ id: string }>(
+            `INSERT INTO orders (
+               organization_id,
+               order_number,
+               customer_id,
+               order_date,
+               requested_delivery_date,
+               notes,
+               subtotal,
+               total,
+               created_by,
+               fulfillment_type,
+               delivery_zone_id,
+               delivery_zone_name,
+               delivery_fee,
+               delivery_address,
+               delivery_reference,
+               payment_method,
+               idempotency_key,
+               idempotency_hash
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+             RETURNING id`,
+            [
+              organizationId,
+              orderNumber,
+              input.customerId,
+              toIsoDate(input.orderDate),
+              nullableIsoDate(input.requestedDeliveryDate),
+              normalizeOptionalText(input.notes),
+              prepared.subtotal,
+              Number((prepared.total + delivery.fee).toFixed(2)),
+              userId,
+              delivery.type,
+              delivery.zoneId,
+              delivery.zoneName,
+              delivery.fee,
+              delivery.address,
+              delivery.reference,
+              input.paymentMethod ?? null,
+              attempt?.key ?? null,
+              attempt?.hash ?? null,
+            ],
+          )
 
-        return getOrderById(client, organizationId, orderId)
-      })
+          const orderId = orderResult.rows[0].id
+          const itemsResult = await replaceOrderItems(client, organizationId, orderId, input.items)
+          if (!itemsResult.ok) {
+            abortTransaction(itemsResult.statusCode, { message: itemsResult.message })
+          }
 
-      return reply.code(201).send({ order, transitions: allowedTransitions.new })
+          await client.query(
+            `INSERT INTO order_status_history (order_id, from_status, to_status, changed_by)
+             VALUES ($1, NULL, 'new', $2)`,
+            [orderId, userId],
+          )
+
+          return getOrderById(client, organizationId, orderId)
+        })
+
+        return reply.code(201).send({ order, transitions: allowedTransitions.new })
+      } catch (error) {
+        // Dos envios simultaneos del mismo intento: el segundo devuelve el pedido del primero.
+        const existing = isIdempotencyConflict(error) ? await replay() : null
+        if (!existing) throw error
+        return reply.code(200).send(existing)
+      }
     },
   )
 

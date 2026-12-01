@@ -1,5 +1,11 @@
-import { Pool } from 'pg'
+import pg from 'pg'
 import { config } from '../config.js'
+
+const { Pool, types } = pg
+
+// Mision 9.4: una columna DATE se devuelve como texto (YYYY-MM-DD). Por defecto node-postgres la
+// convierte a la medianoche del servidor: con el servidor en UTC, en Paraguay se veia un dia antes.
+types.setTypeParser(types.builtins.DATE, (value) => value)
 
 /**
  * Conexion a PostgreSQL (mision 7.5). node-postgres toma los parametros ssl* de la URL por

@@ -27,7 +27,7 @@ Que cargar un pedido, por ejemplo mientras se atiende el teléfono, sea rápido 
 - No se puede avanzar si falta algo; aparece qué falta.
 - Al cerrar con datos cargados, pide confirmación.
 - Un doble toque en el botón crea un solo pedido.
-- Si se corta la conexión al crear, pide revisar el tablero antes de reintentar, porque el pedido pudo haberse guardado.
+- Si se corta la conexión al crear, se puede reintentar sin duplicar el pedido (desde la 9.4).
 
 **Editar** usa la misma pantalla y abre en Revisar. Si no cambian los productos, se conservan sus precios. Si cambian, **todo el pedido pasa a los precios actuales**, y la pantalla lo avisa.
 
@@ -65,7 +65,7 @@ Son cambios compatibles y **no hay migración**: las columnas existen desde la 7
 
 ## Pendientes
 
-- La API de la consola no detecta pedidos repetidos. La pantalla frena el doble toque y avisa si se corta la conexión, pero reintentar a ciegas puede duplicar el pedido. La tienda ya lo resuelve con una clave de idempotencia.
+- ~~La API de la consola no detecta pedidos repetidos.~~ **Resuelto en la 9.4** (`docs/mision-9.4-comanda.md`).
 - En los pedidos de la consola no se puede cargar "paga con".
 - La búsqueda distingue tildes: "jose" no encuentra "José".
 

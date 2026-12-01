@@ -5,10 +5,13 @@ import { pool } from '../../db/pool.js'
 import { abortTransaction, withTransaction, type DbClient } from '../../db/transaction.js'
 import {
   getNextOrderNumber,
+  idempotencyKeySchema,
+  isIdempotencyConflict,
   normalizeOptionalText,
   orderItemSchema,
   prepareOrderItems,
   replaceOrderItems,
+  toIsoDate,
 } from '../orders/orders.service.js'
 import { enqueueOrderNotifications } from '../notifications/notifications.service.js'
 import { getClientIp } from '../../security/client-ip.js'
@@ -81,23 +84,10 @@ const createOrderSchema = z
     { path: ['fulfillment'], message: 'Para envío elegí la zona y escribí la dirección.' },
   )
 
-const idempotencyKeySchema = z.string().trim().min(8).max(100)
-
 const orderTokenParamsSchema = z.object({
   slug: z.string().trim().min(1).max(120),
   token: z.string().trim().min(10).max(80),
 })
-
-function isIdempotencyConflict(error: unknown) {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === '23505' &&
-    'constraint' in error &&
-    error.constraint === 'orders_org_idempotency_key_unique'
-  )
-}
 
 async function findOrderByIdempotencyKey(client: DbClient, organizationId: string, key: string) {
   const result = await client.query<{ orderNumber: string; publicToken: string }>(
@@ -433,10 +423,10 @@ export const publicStorefrontRoutes: FastifyPluginAsync = async (app) => {
                subtotal, total, created_by, channel, fulfillment_type, delivery_zone_id,
                delivery_zone_name, delivery_fee, delivery_address, delivery_reference,
                payment_method, cash_change_for, contact_name, contact_phone, contact_email,
-               public_token, idempotency_key
+               public_token, idempotency_key, order_date
              )
              VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 'storefront', $8, $9, $10, $11, $12, $13,
-                     $14, $15, $16, $17, $18, $19, $20)
+                     $14, $15, $16, $17, $18, $19, $20, $21)
              RETURNING id`,
             [
               store.organizationId,
@@ -459,6 +449,7 @@ export const publicStorefrontRoutes: FastifyPluginAsync = async (app) => {
               contact.email,
               publicToken,
               key,
+              toIsoDate(undefined),
             ],
           )
 

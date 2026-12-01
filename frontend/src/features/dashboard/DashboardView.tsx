@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { LoadErrorState, Panel, TableScroll } from '../../shared/components'
+import { formatDateOnly } from '../../shared/lib/dates'
 import {
   getCustomers,
   getOrders,
@@ -175,7 +176,7 @@ export function DashboardView({ token }: DashboardViewProps) {
                     <tbody>
                       {data.recentPurchases.map((purchase) => (
                         <tr key={purchase.id}>
-                          <td>{new Date(purchase.purchaseDate).toLocaleDateString('es-PY')}</td>
+                          <td>{formatDateOnly(purchase.purchaseDate)}</td>
                           <td>{purchase.supplierName}</td>
                           <td>{formatMoney(purchase.totalAmount)}</td>
                         </tr>

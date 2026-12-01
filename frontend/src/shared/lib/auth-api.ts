@@ -1861,11 +1861,12 @@ export async function getOrderById(orderId: string, token: string) {
   return apiRequest<OrderDetailResponse>(`/api/orders/${orderId}`, { method: 'GET' }, token)
 }
 
-export async function createOrder(input: OrderMutationInput, token: string) {
+export async function createOrder(input: OrderMutationInput, idempotencyKey: string, token: string) {
   return apiRequest<OrderDetailResponse>(
     '/api/orders',
     {
       method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(input),
     },
     token,

@@ -26,12 +26,6 @@ export const fulfillmentLabelByKey = {
   arrange: 'A coordinar',
 } as const
 
-/** Hoy segun el reloj del dispositivo (no en UTC: de noche ya seria "mañana"). */
-export function localToday() {
-  const now = new Date()
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
-}
-
 export const statusLabelByKey: Record<OrderStatus, string> = {
   new: 'Nuevo',
   confirmed: 'Confirmado',

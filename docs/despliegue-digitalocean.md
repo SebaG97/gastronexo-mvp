@@ -70,9 +70,9 @@ Después, en **Settings**, cargá los secretos del Paso 2 y guardá. Eso dispara
 
 ## Paso 4. Primer despliegue
 
-Orden de App Platform: build de los componentes → job `migrate` (crea las tablas, de la 001 a la 015) → API y web.
+Orden de App Platform: build de los componentes → job `migrate` (crea las tablas, de la 001 a la 016) → API y web.
 
-- **Logs del job:** `doctl apps logs <app-id> migrate --type run`. Tiene que mostrar `Applied migration 001_…` hasta `015_…`. En los despliegues siguientes no muestra nada si no hay migraciones nuevas.
+- **Logs del job:** `doctl apps logs <app-id> migrate --type run`. Tiene que mostrar `Applied migration 001_…` hasta `016_…`. En los despliegues siguientes no muestra nada si no hay migraciones nuevas.
 - **API:** `https://<tu-app>.ondigitalocean.app/api/...` y el health check interno `/health`.
 
 ## Paso 5. Crear la primera organización
@@ -130,6 +130,7 @@ Sin acceso a la cuenta, se simuló el despliegue en local:
 
 ## Operación
 
+- **Zona horaria:** App Platform y la base trabajan en UTC, y eso no hay que cambiarlo. "Hoy" se calcula con `BUSINESS_TIMEZONE` (por defecto, `America/Asuncion`). Solo hay que definirla en el componente `api` si el negocio está en otra zona (misión 9.4).
 - **Contraseñas olvidadas** (misión 9.2):
   - **Con email configurado** (`RESEND_API_KEY` y `EMAIL_FROM`): cada persona usa "Olvidé mi contraseña".
   - **Sin email:** el dueño o un administrador genera el link desde **Miembros**.

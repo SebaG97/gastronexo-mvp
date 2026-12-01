@@ -27,6 +27,7 @@ import {
   deliveryFromOrder,
   itemError,
   itemUnitPrice,
+  newAttemptKey,
   toFulfillmentInput,
   type DraftCustomer,
   type DraftDelivery,
@@ -72,6 +73,8 @@ export function OrderFormModal({ token, order, today, onClose, onSaved }: OrderF
   const [isSaving, setIsSaving] = useState(false)
   // El estado tarda un render en actualizarse: esto frena un segundo toque inmediato.
   const isSavingRef = useRef(false)
+  // Una sola clave mientras la ventana esta abierta: reintentar no crea otro pedido.
+  const [attemptKey] = useState(newAttemptKey)
   const contentRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -215,6 +218,7 @@ export function OrderFormModal({ token, order, today, onClose, onSaved }: OrderF
               paymentMethod: delivery.payment || null,
               items: buildItems(),
             },
+            attemptKey,
             token,
           )
       onSaved(response)
@@ -222,12 +226,11 @@ export function OrderFormModal({ token, order, today, onClose, onSaved }: OrderF
       const insufficientStock = getInsufficientStockError(error)
       if (insufficientStock) setStockError(insufficientStock)
       else if (error instanceof ApiError) setErrorMessage(error.message)
-      // Sin respuesta no se sabe si llego a guardarse: reintentar a ciegas puede duplicarlo.
       else {
         setErrorMessage(
           order
             ? 'No hay conexión con el servidor. Intentá nuevamente.'
-            : 'Se cortó la conexión y el pedido pudo haberse guardado. Fijate en el tablero antes de reintentar.',
+            : 'Se cortó la conexión. Tocá de nuevo el botón: si el pedido ya se había guardado, no se duplica.',
         )
       }
       isSavingRef.current = false
