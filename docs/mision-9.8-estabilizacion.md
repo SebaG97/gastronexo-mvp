@@ -1,6 +1,6 @@
 # Misión 9.8 — Estabilización antes del piloto
 
-Fecha de revisión: 28/12/2026. Estado: implementación validada localmente; **pendiente de CI en GitHub y publicación definitiva**.
+Fecha de revisión: 28/12/2026. Estado: implementación validada localmente y en GitHub Actions; **pendiente de publicación definitiva y validación en dispositivos físicos**.
 
 ## 1. Reintentos de compra en la tienda
 
@@ -47,6 +47,8 @@ En la auditoría de dependencias del 28/12/2026, `npm audit --omit=dev` detectó
 
 El 28/12/2026, GitHub Actions instaló las dependencias y aprobó los 7 unitarios, pero no pudo instalar Chromium: `ubuntu-latest` resolvió a Ubuntu 26.04, incompatible con Playwright 1.55.1. Se fijó el runner a `ubuntu-24.04` sin cambiar el navegador ni reducir los controles. La instalación también detectó un aviso crítico de Vite, dependencia de desarrollo (GHSA-p4f5-76q4-ffq7). Se actualizó Vite a 8.3.7, versión corregida dentro de la misma rama, y `npm audit` completo del frontend devolvió 0 vulnerabilidades (incluidas dependencias de desarrollo).
 
+La [segunda ejecución de CI](https://github.com/SebaG97/gastronexo-mvp/actions/runs/52306652736), sobre el commit `d366016`, terminó con éxito: se instalaron todas las dependencias (0 vulnerabilidades en los tres paquetes), Chromium y PostgreSQL; 7/7 unitarios y las cinco suites E2E en una sola ejecución (72/72, 50/50, 108/108, 91/91 y 46/46, total 367/367). Sin errores 500 ni de navegador en los controles finales; stock y numeración consistentes. Se mantiene `main` intacto hasta la integración del PR #3.
+
 ## 4. Criterio de cierre
 
 Verificación del 28/12/2026:
@@ -58,7 +60,8 @@ Verificación del 28/12/2026:
 | `node --check qa/regresion.mjs` y `qa/run.mjs` | Sintaxis correcta |
 | `npm run qa` (segunda corrida por Commander) | Accesos API 72/72, accesos web 50/50, nuevo pedido 108/108, comanda 91/91; regresión 45/46 por la cabecera de IP de QA en fuentes externas |
 | `npm run qa -- regresion` (tras ajustar solo el proxy de prueba) | 46/46 aprobados, consistencia de stock y numeración OK |
-| Total de controles verificados en las últimas ejecuciones | **367/367 E2E + 7/7 unitarios**, no en una sola corrida completa; CI debe confirmar todo en una ejecución |
+| Total de controles verificados localmente antes de CI | **367/367 E2E + 7/7 unitarios**, en ejecuciones separadas |
+| GitHub Actions (run 52306652736) | **367/367 E2E + 7/7 unitarios**, en una sola ejecución completa; 0 vulnerabilidades en la instalación de los tres paquetes |
 | `doctl apps spec validate .do/app.yaml --schema-only` | Esquema válido localmente |
 | `doctl apps list` / `doctl databases list` | En Commander: 401 Unauthorized del contexto `default`; no se inspeccionaron ni modificaron recursos |
 
@@ -68,10 +71,10 @@ El código validado se prepara en una rama de revisión remota vía GitHub, sin 
 - [x] Agregar casos de regresión para recarga, navegación y segundo pedido.
 - [x] Preparar CI.
 - [x] Ejecutar todos los E2E con PostgreSQL y verificar consistencia e aislamiento de organizaciones (cuatro suites y regresión final separadas).
-- [ ] Verificar CI mediante una ejecución real en GitHub Actions.
+- [x] Verificar CI mediante una ejecución real en GitHub Actions (run 52306652736).
 - [ ] Confirmar funcionamiento de la comanda PDF en Safari/Firefox/celular físico (diferido hasta contar con esos dispositivos).
 - [ ] Publicar los cambios en `main` únicamente después de verificar las pruebas.
 
-Los cambios 9.7 y 9.8 tienen validación local de los 367 controles E2E y 7 unitarios. Aún falta una corrida integral de CI, la prueba de descarga en dispositivos físicos y la publicación definitiva; el `main` debe mantenerse sin cambios hasta verificar el resultado de GitHub Actions.
+Los cambios 9.7 y 9.8 tienen validación local y de CI (367/367 E2E y 7/7 unitarios en una corrida integral). Aún faltan la prueba de descarga en dispositivos físicos y la integración definitiva del PR; mantener `main` sin cambios mientras se revisa la publicación.
 
 Siguiente etapa: [plan de salida a producción y piloto](plan-salida-piloto.md).
