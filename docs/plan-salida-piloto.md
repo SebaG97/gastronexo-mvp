@@ -1,6 +1,6 @@
 # Gastronexo — Plan de salida a producción y piloto
 
-Estado al 28/12/2026: MVP funcional y validado en la [CI del PR #3](https://github.com/SebaG97/gastronexo-mvp/actions/runs/52306652736): 367/367 controles E2E y 7/7 unitarios en una sola ejecución. Pendiente integrar el PR a `main`, que contiene hasta la 9.6. DigitalOcean responde 401 en el contexto disponible. No se debe asumir un despliegue real exitoso hasta comprobarlo.
+Estado al 28/12/2026: MVP funcional integrado a `main` por [PR #3](https://github.com/SebaG97/gastronexo-mvp/pull/3), con [CI posterior al merge aprobada](https://github.com/SebaG97/gastronexo-mvp/actions/runs/52310045407). Se inició la misión 9.9: [preflight local de despliegue](mision-9.9-preflight.md) aprobado. DigitalOcean responde 401 en el contexto disponible; no se ha desplegado ni creado infraestructura.
 
 ## Misión 9.9 · Infraestructura y salida a producción
 
@@ -9,7 +9,8 @@ Usar la configuración `.do/app.yaml` y seguir [la guía DigitalOcean](despliegu
 ### Puerta de publicación
 
 - [x] `npm run qa:checkout`, `npm run build` y `npm run qa` exitosos (CI run 52306652736).
-- [ ] Integrar el PR con GitHub Actions verde; verificar el commit definitivo a desplegar y que los cambios de 9.7/9.8 estén incluidos.
+- [x] Integrar PR #3 con GitHub Actions verde; CI de `main` aprobada en run 52310045407.
+- [ ] Integrar y verificar en CI los ajustes del preflight 9.9; confirmar el commit definitivo a desplegar.
 - [ ] Confirmar cuenta de DigitalOcean, región, presupuesto y responsable de operación.
 - [ ] Validar el spec contra la cuenta, verificar si ya existen app, cluster PostgreSQL y Space de Gastronexo.
 - [ ] Crear o reutilizar recursos autorizados: PostgreSQL administrado, Space/CDN, App Platform. Configurar secretos por el panel, nunca en Git, y verificar TLS con el certificado de la base.

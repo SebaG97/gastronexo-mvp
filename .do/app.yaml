@@ -37,6 +37,10 @@ envs:
     type: SECRET
     scope: RUN_TIME
     # Generar con: openssl rand -base64 48
+  # El job de migración importa config.ts y también requiere este valor.
+  - key: JWT_EXPIRES_IN
+    value: 8h
+    scope: RUN_TIME
 
 services:
   - name: api
@@ -56,8 +60,6 @@ services:
     health_check:
       http_path: /health
     envs:
-      - key: JWT_EXPIRES_IN
-        value: 8h
       - key: FRONTEND_ORIGIN
         value: ${APP_URL}
       - key: PUBLIC_APP_URL
@@ -71,8 +73,10 @@ services:
       # Avisos de pedidos (opcionales). Sin valor, el canal queda "no configurado".
       - key: TELEGRAM_BOT_TOKEN
         type: SECRET
+        scope: RUN_TIME
       - key: RESEND_API_KEY
         type: SECRET
+        scope: RUN_TIME
       - key: EMAIL_FROM
         value: "" # CAMBIAR, por ejemplo: Gastronexo <pedidos@tudominio.com>
       # Fotos de productos (mision 8.7). El disco del contenedor se borra en cada deploy: las
@@ -89,8 +93,10 @@ services:
         value: "" # CAMBIAR: https://<space>.nyc3.cdn.digitaloceanspaces.com
       - key: S3_ACCESS_KEY_ID
         type: SECRET
+        scope: RUN_TIME
       - key: S3_SECRET_ACCESS_KEY
         type: SECRET
+        scope: RUN_TIME
 
 jobs:
   - name: migrate
