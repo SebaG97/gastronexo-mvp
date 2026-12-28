@@ -26,6 +26,8 @@ jobs:
           npm ci --prefix qa
       - name: Test checkout attempt storage
         run: npm run qa:checkout
+      - name: Validate production app runtime template
+        run: npm run qa:deploy
       - name: Install Chromium
         working-directory: qa
         run: npx playwright install --with-deps chromium

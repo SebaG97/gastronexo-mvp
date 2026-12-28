@@ -15,16 +15,14 @@ La consola, la tienda y la API comparten dominio, así que no hace falta configu
 
 ## Antes de empezar
 
-1. **Rama.** La spec despliega `main` con `deploy_on_push: true`. Hay dos opciones:
-   - mergear `sebag97-mvp-inicial` a `main` (recomendado);
-   - cambiar `branch:` en los tres componentes.
+1. **Rama.** La spec despliega `main` con `deploy_on_push: true`. El PR #3 ya está integrado y su CI en `main` es verde. Antes de desplegar, verificar también que los ajustes del [preflight 9.9](mision-9.9-preflight.md) estén integrados y aprobados. No crear la app desde una rama de QA.
 2. **Acceso a GitHub.** En DigitalOcean → Apps → *Create App* → GitHub, autorizar el repo `SebaG97/gastronexo-mvp` (o `doctl apps create` lo pide la primera vez).
 3. **Región.** La spec usa `nyc`. La base tiene que estar en la misma región (`nyc1`/`nyc3`) para usar la red privada.
 
 ## Paso 1. Base de datos
 
 1. **Databases → Create → PostgreSQL 16**, misma región, nombre del cluster **`gastronexo-db`**. Si usás otro nombre, cambiá `cluster_name` en la spec.
-2. Dentro del cluster no hace falta crear nada a mano: la spec declara la base `gastronexo` y el usuario `gastronexo`, y App Platform los crea al vincularla.
+2. La spec declara la base `gastronexo` y el usuario `gastronexo`. Verificar en el clúster de la cuenta que ambos existan y que el usuario tenga permisos sobre el esquema para migraciones y runtime; si no, crearlos antes de vincular la app. No se verificó la creación automática en una cuenta real.
 3. **Conexiones:** cada instancia de la API usa hasta `DB_POOL_MAX + 1` conexiones (la extra es la de `/ready`). La spec pone `DB_POOL_MAX=8`. Revisá el límite de conexiones del plan del cluster, y si es chico, bajalo o usá un connection pool del cluster.
 
 ## Paso 2. Secretos
@@ -62,13 +60,17 @@ Cada foto se sube como pública y con caché larga, así que no hace falta abrir
 Con doctl (autenticado en la cuenta correcta: `doctl auth switch --context <tu-contexto>`):
 
 ```bash
-doctl apps spec validate .do/app.yaml
-doctl apps create --spec .do/app.yaml
+# SPEC apunta a una copia protegida de la plantilla, completada fuera de Git.
+# Validar sin imprimir la spec con secretos. No crear antes de aprobar el precio.
+doctl --context gastronexo apps spec validate "$SPEC" >/dev/null
+doctl --context gastronexo apps propose --spec "$SPEC" --output json | jq '{app_cost, app_is_static}'
+# Solo después de la aprobación explícita del precio y los recursos:
+# doctl --context gastronexo apps create --spec "$SPEC"
 ```
 
 O desde el panel: **Apps → Create App → "Import from App Spec"** y subir `.do/app.yaml`.
 
-Después, en **Settings**, cargá los secretos del Paso 2 y guardá. Eso dispara un despliegue.
+Antes de crear/desplegar la app, completar los valores obligatorios de Spaces y JWT en el panel (alcance `RUN_TIME`, tipo SECRET) o en una copia de la spec protegida y externa a Git; no ejecutar `apps create` con la plantilla vacía. Obtener el precio de la propuesta y aprobación previa. No copiar secretos al chat ni imprimirlos. Si se actualizan luego desde **Settings**, el cambio puede disparar un redespliegue.
 
 ## Paso 4. Primer despliegue
 

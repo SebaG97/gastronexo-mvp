@@ -6,6 +6,7 @@ Con Docker Desktop abierto, desde la raíz:
 npm run qa                # todas
 npm run qa -- regresion   # solo las que contienen ese texto en el nombre
 npm run qa:checkout       # pruebas unitarias de persistencia de intentos, sin Docker
+npm run qa:deploy         # valida envs de la spec de App Platform sin .env, Docker ni credenciales reales
 ```
 
 La primera vez instala Playwright y pdfjs-dist (para leer los PDF) y, si hace falta, Chromium. Después compila la API y la web, y corre las pruebas. Si algo falla, el comando termina con error.
