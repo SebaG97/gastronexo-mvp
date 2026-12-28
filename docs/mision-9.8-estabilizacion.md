@@ -43,6 +43,10 @@ Se corrigió **solo el entorno de la prueba de regresión**: su API descartable 
 
 En la auditoría de dependencias del 28/12/2026, `npm audit --omit=dev` detectó un aviso moderado de `semver` 7.8.5 (GHSA-rfgr-cjwv-66j6), dependencia indirecta de Fastify y Sharp. `npm update semver --ignore-scripts` actualizó únicamente la referencia de `semver` en el lockfile de backend a 7.8.6; la auditoría posterior del backend dio **0 vulnerabilidades**. Frontend de producción y QA también dieron 0 vulnerabilidades. No cambiaron las versiones directas ni los contratos de API.
 
+## 3.1. Primera ejecución de CI (PR #3)
+
+El 28/12/2026, GitHub Actions instaló las dependencias y aprobó los 7 unitarios, pero no pudo instalar Chromium: `ubuntu-latest` resolvió a Ubuntu 26.04, incompatible con Playwright 1.55.1. Se fijó el runner a `ubuntu-24.04` sin cambiar el navegador ni reducir los controles. La instalación también detectó un aviso crítico de Vite, dependencia de desarrollo (GHSA-p4f5-76q4-ffq7). Se actualizó Vite a 8.3.7, versión corregida dentro de la misma rama, y `npm audit` completo del frontend devolvió 0 vulnerabilidades (incluidas dependencias de desarrollo).
+
 ## 4. Criterio de cierre
 
 Verificación del 28/12/2026:
