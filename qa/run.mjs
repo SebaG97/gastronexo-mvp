@@ -4,11 +4,11 @@
 // Cada prueba crea su propia base (gastronexo_qa* / gastronexo_ui*) en el PostgreSQL local y la
 // borra al terminar. La base de desarrollo no se toca.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BACKEND, FRONTEND, ROOT, bold, capture, ensurePostgres, fail, ok, run, step } from '../scripts/lib.mjs'
+import { BACKEND, FRONTEND, ROOT, bold, capture, ensurePostgres, fail, isWindows, ok, run, step } from '../scripts/lib.mjs'
 
 const QA = join(ROOT, 'qa')
 const suites = ['accesos-api', 'accesos-web', 'nuevo-pedido', 'comanda-duplicados-fechas', 'regresion']
@@ -21,9 +21,15 @@ for (const directory of [BACKEND, FRONTEND]) {
 }
 await ensurePostgres()
 
-if (!existsSync(join(QA, 'node_modules'))) {
-  step('Instalando Playwright (solo la primera vez)')
-  if (run('npm', ['ci'], { cwd: QA }) !== 0) fail('No se pudo instalar Playwright.')
+// Tambien se reinstala si una version nueva de qa/ suma o actualiza dependencias.
+const { devDependencies } = JSON.parse(readFileSync(join(QA, 'package.json'), 'utf8'))
+const isInstalled = ([name, version]) => {
+  const manifest = join(QA, 'node_modules', name, 'package.json')
+  return existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).version === version
+}
+if (!Object.entries(devDependencies).every(isInstalled)) {
+  step('Instalando las dependencias de las pruebas')
+  if (run('npm', ['ci'], { cwd: QA }) !== 0) fail('No se pudieron instalar las dependencias de las pruebas.')
 }
 const playwright = createRequire(join(QA, 'package.json')).resolve('playwright')
 const { chromium } = createRequire(import.meta.url)(playwright)
@@ -40,7 +46,7 @@ if (run('npm', ['run', 'build'], { cwd: BACKEND }) !== 0) fail('No compila la AP
 if (run('npx', ['tsc', '-b'], { cwd: FRONTEND }) !== 0) fail('No compila la consola.')
 // VITE_API_URL vacia: web y API en el mismo origen, como en produccion (frontend/.env apunta a
 // localhost:3000). Va a una carpeta temporal para no pisar frontend/dist.
-const web = capture('npx', ['vite', 'build', '--outDir', `"${dist}"`, '--emptyOutDir'], {
+const web = capture('npx', ['vite', 'build', '--outDir', isWindows ? `"${dist}"` : dist, '--emptyOutDir'], {
   cwd: FRONTEND,
   env: { ...process.env, VITE_API_URL: '' },
 })

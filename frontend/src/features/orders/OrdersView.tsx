@@ -414,7 +414,7 @@ export function OrdersView({ token, canWriteOrders, createRequestId, refreshKey 
           onEdit={() => {
             if (selectedOrder) setFormMode({ type: 'edit', order: selectedOrder })
           }}
-          onPrint={() => setTicketOrderId(selectedOrder?.id ?? null)}
+          onOpenTicket={() => setTicketOrderId(selectedOrder?.id ?? null)}
           onClose={closeDetail}
         />
       ) : null}

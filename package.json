@@ -12,6 +12,7 @@
     "build": "npm --prefix backend run build && npm --prefix frontend run build",
     "db:migrate": "npm --prefix backend run db:migrate",
     "qa": "node qa/run.mjs",
+    "qa:checkout": "node --experimental-strip-types --test qa/checkout-attempt.test.mjs",
     "vista-previa": "node scripts/vista-previa-cliente.mjs"
   }
 }

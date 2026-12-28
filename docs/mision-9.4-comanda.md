@@ -8,6 +8,8 @@
 
 ## Comanda
 
+> **Reemplazado en la 9.7:** la comanda ya no se imprime. Se descarga en PDF (`docs/mision-9.7-comanda-pdf.md`). Esta sección y las referencias a impresoras y papel quedan como historial. Lo demás (pedidos sin duplicar y fechas) sigue vigente.
+
 En el detalle del pedido, el botón **Comanda** abre una vista previa. Cualquier rol puede imprimirla.
 
 - **Papel:** ticket de 80 mm o A4. Cada dispositivo recuerda el último elegido.

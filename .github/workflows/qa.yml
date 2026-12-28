@@ -1,0 +1,32 @@
+name: Gastronexo QA
+
+on:
+  pull_request:
+  push:
+    branches: [main, sebag97-mvp-inicial]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install backend and frontend dependencies
+        run: |
+          npm ci --prefix backend
+          npm ci --prefix frontend
+          npm ci --prefix qa
+      - name: Test checkout attempt storage
+        run: npm run qa:checkout
+      - name: Install Chromium
+        working-directory: qa
+        run: npx playwright install --with-deps chromium
+      - name: Run complete regression against disposable databases
+        run: npm run qa

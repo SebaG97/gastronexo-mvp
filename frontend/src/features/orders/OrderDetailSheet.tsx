@@ -1,6 +1,6 @@
 // Mision 9.1: detalle del pedido en un panel (pantalla completa en celular), con contacto directo
 // (WhatsApp, llamar, mapa) y el boton del proximo paso fijo abajo.
-import { MapPin, MessageCircle, Phone, Printer } from 'lucide-react'
+import { FileText, MapPin, MessageCircle, Phone } from 'lucide-react'
 import { useState } from 'react'
 import { Button, Modal, StatusBadge } from '../../shared/components'
 import type { InsufficientStockError, OrderDetail, OrderStatus, Warehouse } from '../../shared/lib/auth-api'
@@ -53,7 +53,7 @@ type OrderDetailSheetProps = {
   onAdvance: (nextStatus: OrderStatus) => void
   onCancel: (reason: string) => Promise<boolean>
   onEdit: () => void
-  onPrint: () => void
+  onOpenTicket: () => void
   onClose: () => void
 }
 
@@ -75,7 +75,7 @@ export function OrderDetailSheet({
   onAdvance,
   onCancel,
   onEdit,
-  onPrint,
+  onOpenTicket,
   onClose,
 }: OrderDetailSheetProps) {
   const [isCancelOpen, setIsCancelOpen] = useState(false)
@@ -214,8 +214,8 @@ export function OrderDetailSheet({
           <div className="order-review__title">
             <p className="order-sheet__label">Productos</p>
             {order.status === 'cancelled' ? null : (
-              <Button type="button" variant="secondary" onClick={onPrint}>
-                <Printer size={16} aria-hidden="true" /> Comanda
+              <Button type="button" variant="secondary" onClick={onOpenTicket}>
+                <FileText size={16} aria-hidden="true" /> Comanda
               </Button>
             )}
           </div>

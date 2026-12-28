@@ -1299,10 +1299,6 @@ html:has(dialog.modal[open]) {
   overflow-wrap: anywhere;
 }
 
-.kitchen-ticket--80mm {
-  max-width: 80mm;
-}
-
 .kitchen-ticket p {
   margin: 0 0 1mm;
 }
@@ -1342,7 +1338,6 @@ html:has(dialog.modal[open]) {
   padding: 2mm 0;
   border-bottom: 1px dashed #000;
   font-size: 13pt;
-  break-inside: avoid;
 }
 
 .kitchen-ticket__check {
@@ -1361,55 +1356,9 @@ html:has(dialog.modal[open]) {
   padding: 2mm;
   border: 2px solid #000;
   white-space: pre-wrap;
-  break-inside: avoid;
 }
 
 .kitchen-ticket__footer {
   margin-top: 2mm;
   font-size: 9pt;
-}
-
-.kitchen-ticket--a4 {
-  font-size: 13pt;
-}
-
-.kitchen-ticket--a4 .kitchen-ticket__items li {
-  font-size: 16pt;
-}
-
-/* Copia para imprimir: en pantalla queda oculta, pero se puede medir. */
-.kitchen-print {
-  position: fixed;
-  top: 0;
-  left: -10000px;
-  visibility: hidden;
-}
-
-.kitchen-print--80mm {
-  width: 80mm;
-}
-
-@media print {
-  html:has(.kitchen-print),
-  body:has(.kitchen-print) {
-    min-width: 0;
-    min-height: 0;
-    height: auto;
-    margin: 0;
-    overflow: visible;
-    background: #fff;
-  }
-
-  body:has(.kitchen-print) > #root {
-    display: none;
-  }
-
-  .kitchen-print {
-    position: static;
-    visibility: visible;
-  }
-
-  .kitchen-print--a4 .kitchen-ticket {
-    padding: 0;
-  }
 }

@@ -26,6 +26,8 @@ npm run demo    # opcional, con dev corriendo: cuenta demo con tienda, productos
 
 La documentación de diseño, alcance y de cada misión está en `docs/`.
 
+Estado y próximos pasos: [misión 9.8 — estabilización](docs/mision-9.8-estabilizacion.md) y [plan de salida a producción y piloto](docs/plan-salida-piloto.md). `npm run qa:checkout` permite ejecutar las pruebas unitarias de reintentos de compra sin Docker.
+
 ## Desarrollo local paso a paso (sin los scripts)
 
 1. `docker compose up -d` (PostgreSQL 16 en el puerto 5432).

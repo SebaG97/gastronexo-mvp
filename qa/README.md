@@ -5,17 +5,20 @@ Con Docker Desktop abierto, desde la raíz:
 ```bash
 npm run qa                # todas
 npm run qa -- regresion   # solo las que contienen ese texto en el nombre
+npm run qa:checkout       # pruebas unitarias de persistencia de intentos, sin Docker
 ```
 
-La primera vez instala Playwright y, si hace falta, Chromium. Después compila la API y la web, y corre las pruebas. Si algo falla, el comando termina con error.
+La primera vez instala Playwright y pdfjs-dist (para leer los PDF) y, si hace falta, Chromium. Después compila la API y la web, y corre las pruebas. Si algo falla, el comando termina con error.
 
 | Prueba | Qué cubre |
 | --- | --- |
 | `accesos-api` | Invitaciones, contraseñas, permisos y cierre de sesiones (9.2) |
 | `accesos-web` | Las mismas funciones en el navegador (9.2) |
 | `nuevo-pedido` | Cargar y editar pedidos: precios, entrega, clientes y falta de stock (9.3) |
-| `comanda-duplicados-fechas` | Comanda en 80 mm y A4, pedidos sin duplicar (consola y tienda) y fechas con la API en UTC (9.4 y 9.6) |
-| `regresion` | Un negocio nuevo desde cero: de crear la cuenta a entregar un pedido de la tienda, permisos y las 12 pantallas (9.5 y 9.6) |
+| `comanda-duplicados-fechas` | Comanda en PDF (contenido, hojas y letras del guaraní), pedidos sin duplicar (consola y tienda) y fechas con la API en UTC (9.4, 9.6 y 9.7) |
+| `regresion` | Un negocio nuevo desde cero: de crear la cuenta a entregar un pedido de la tienda, permisos y las 12 pantallas; reintentos tras recarga, navegación, cambios de carrito/dirección y segundo pedido legítimo (9.5, 9.6 y 9.8) |
+
+El workflow `.github/workflows/qa.yml` prepara Node 22, dependencias, Chromium y Docker Compose en GitHub Actions. Sus resultados deben verificarse antes de publicar; nunca usa credenciales o datos reales.
 
 ## Cómo funcionan
 
