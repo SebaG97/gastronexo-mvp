@@ -4,6 +4,7 @@
   "description": "Pruebas de punta a punta (mision 9.6). Se corren con `npm run qa` desde la raiz.",
   "type": "module",
   "devDependencies": {
+    "pdfjs-dist": "6.5.438",
     "playwright": "1.55.1"
   }
 }

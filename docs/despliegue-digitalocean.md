@@ -1,5 +1,7 @@
 # Despliegue en DigitalOcean App Platform (Misión 7.5)
 
+**Revisión 28/12/2026:** `doctl apps spec validate .do/app.yaml --schema-only` pasó localmente y desde Desktop Commander. El primer intento de consulta de la cuenta en la sesión quedó bloqueado por DNS; al reintentar desde el equipo con Commander, DigitalOcean respondió `401 Unauthorized` en el contexto `default`. Se necesita un contexto válido de la cuenta destinada a Gastronexo, sin utilizar las credenciales de otros proyectos. No se confirmó la existencia de la app, cluster ni Space; no se crearon recursos ni se desplegó. Ver [plan de salida y piloto](plan-salida-piloto.md) para las puertas de publicación y alta del cliente.
+
 La especificación de la app está en [`.do/app.yaml`](../.do/app.yaml). Arma una sola app con:
 
 | Componente | Tipo | Qué hace |

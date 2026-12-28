@@ -46,6 +46,6 @@ Se usa la **1.55.1** porque las anteriores no verificaban el certificado al desc
 
 ## Pendientes
 
-- **Tienda, otro caso de duplicado:** la clave del intento se pierde al recargar la página, o al volver al catálogo y entrar otra vez a finalizar. Si la primera compra se había guardado sin respuesta, hacerla de nuevo puede duplicarla. Se detectó leyendo el código. Para resolverlo habría que guardar la clave en el navegador junto con el carrito.
-- **CI:** `npm run qa` se corre a mano. Para correrlo en GitHub Actions falta preparar el contenedor de PostgreSQL.
-- **Necesitan al cliente, a la cocina o las cuentas:** los datos reales, la impresora (si es de 58 mm, hay que agregar el formato) y el despliegue con Telegram y Resend.
+- **Tienda, otro caso de duplicado:** detectado al recargar o volver al catálogo después de perder la respuesta. Corrección implementada y validada en la [misión 9.8](mision-9.8-estabilizacion.md), con regresión final 46/46 aprobada.
+- **CI:** workflow preparado en la [misión 9.8](mision-9.8-estabilizacion.md) y aprobado en la ejecución de GitHub Actions 52306652736.
+- **Necesitan al cliente, a la cocina o las cuentas:** los datos reales (la impresora ya no hace falta desde la 9.7) y el despliegue con Telegram y Resend.

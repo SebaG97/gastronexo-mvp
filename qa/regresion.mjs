@@ -19,13 +19,19 @@ const env = {
   DATABASE_URL: `postgresql://gastronexo:gastronexo-dev@localhost:5432/${DB}`,
   JWT_SECRET: 'qa95-Zk3v9QpLx7Rt2Wm8Yb4Nc6Hd1Jf5Gs0', JWT_EXPIRES_IN: '8h', FRONTEND_ORIGIN: origin, PUBLIC_APP_URL: origin,
   NOTIFICATIONS_WORKER_ENABLED: 'false', AUTH_REGISTER_MAX_PER_HOUR: '100', AUTH_LOGIN_MAX_ATTEMPTS: '100',
+  // Solo la API descartable de QA: simula la IP del comprador que aporta el ingress de producción.
+  CLIENT_IP_HEADER: 'x-qa-client-ip',
   MEDIA_STORAGE: 'local', UPLOADS_DIR: uploads, RESEND_API_KEY: '', TELEGRAM_BOT_TOKEN: '',
 }
 const sql = (q, db = DB) => execFileSync('docker', ['exec', '-i', 'gastronexo-postgres', 'psql', '-U', 'gastronexo', '-d', db, '-v', 'ON_ERROR_STOP=1', '-At', '-c', q], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] }).trim()
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 const web = http.createServer((req, res) => {
   if (req.url.startsWith('/api')) {
-    const proxy = http.request({ port: API, path: req.url, method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
+    // El ingress de prueba traduce una cookie de cada contexto en la IP del cliente.
+    // No se inyecta una cabecera en las peticiones del navegador a terceros (p. ej. fuentes).
+    const ip = req.headers.cookie?.match(/(?:^|;\s*)qa-client-ip=(192\.0\.2\.\d{1,3})(?:;|$)/)?.[1] ?? '192.0.2.254'
+    const headers = { ...req.headers, 'x-qa-client-ip': ip }
+    const proxy = http.request({ port: API, path: req.url, method: req.method, headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
     proxy.on('error', () => { res.writeHead(502); res.end() })
     return req.pipe(proxy)
   }
@@ -46,6 +52,7 @@ const apiErrors = []
 // Solo es true mientras una prueba corta la conexion a proposito.
 let cuttingConnection = false
 let browser, api, log = '', current = null, errorShots = 0
+let browserSequence = 0
 /** Corre un paso; si falla lo anota y sigue con `fallback` para no tapar los demas. */
 async function step(name, work, fallback) {
   apiErrors.length = 0
@@ -65,7 +72,10 @@ const expectSql = async (query, value) => {
 }
 
 async function newPage(w, h, mobile, problems) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, locale: 'en-US', timezoneId: 'America/Asuncion' })
+  const ctx = await browser.newContext({
+    viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, locale: 'en-US', timezoneId: 'America/Asuncion',
+  })
+  await ctx.addCookies([{ name: 'qa-client-ip', value: `192.0.2.${++browserSequence}`, url: origin }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(7000)
   page.on('pageerror', (e) => problems.push(e.message))
@@ -468,9 +478,14 @@ try {
 
   // ---------- Tienda: se pierde la respuesta ----------
   console.log('\n--- tienda: compra guardada con la respuesta perdida ---')
-  for (const [w, h, mobile] of [[390, 844, true], [1440, 900, false]]) {
+  for (const [w, h, mobile, scenario] of [
+    [390, 844, true, 'misma pantalla'],
+    [1440, 900, false, 'recarga'],
+    [390, 844, true, 'volver al catálogo y cambiar el carrito'],
+    [1440, 900, false, 'recarga y cambio de dirección'],
+  ]) {
     const shop = await newPage(w, h, mobile, problems)
-    await step(`${w}px: si cambia la direccion y reintenta, avisa y no duplica`, async () => {
+    await step(`${w}px: respuesta perdida, ${scenario}, no duplica`, async () => {
       const count = () => Number(sql("SELECT count(*) FROM orders WHERE channel='storefront'"))
       const before = count()
       await shop.goto(`${origin}/tienda/cocina-qa`)
@@ -478,14 +493,17 @@ try {
       if (mobile) await shop.locator('.sf-mobile-cart').click()
       await shop.getByRole('button', { name: 'Finalizar pedido' }).click()
       const next = shop.getByRole('button', { name: 'Continuar' })
-      await shop.getByLabel('Nombre y apellido').fill('Rita Reintento')
-      await shop.getByLabel(/Teléfono o WhatsApp/).fill(mobile ? '0983 555 666' : '0984 777 888')
-      await next.click()
-      await shop.getByText('Envío a domicilio').click()
-      await shop.locator('select').selectOption({ index: 1 })
-      await shop.getByLabel('Dirección').fill('Calle Vieja 100')
-      await next.click()
-      await next.click()
+      const advance = async (address) => {
+        await shop.getByLabel('Nombre y apellido').fill('Rita Reintento')
+        await shop.getByLabel(/Teléfono o WhatsApp/).fill(mobile ? '0983 555 666' : '0984 777 888')
+        await next.click()
+        await shop.getByText('Envío a domicilio').click()
+        await shop.locator('select').selectOption({ index: 1 })
+        await shop.getByLabel('Dirección').fill(address)
+        await next.click()
+        await next.click()
+      }
+      await advance('Calle Vieja 100')
       const lose = async (route) => { if (route.request().method() !== 'POST') return route.continue(); await route.fetch(); await route.abort() }
       await shop.route('**/api/public/*/orders', lose)
       const send = shop.getByRole('button', { name: /^Enviar pedido de/ })
@@ -498,20 +516,43 @@ try {
       }
       await shop.unroute('**/api/public/*/orders', lose)
       if (count() !== before + 1) throw new Error('el primer intento no se guardo')
-      await shop.getByRole('button', { name: /^Volver a/ }).click()
-      await shop.getByRole('button', { name: /^Volver a/ }).click()
-      await shop.getByLabel('Dirección').fill('Calle Nueva 200')
-      await next.click()
-      await next.click()
+      if (scenario.startsWith('recarga')) {
+        await shop.reload()
+        await advance(scenario === 'recarga' ? 'Calle Vieja 100' : 'Calle Nueva 200')
+      } else if (scenario.startsWith('volver')) {
+        await shop.locator('.sf-brand').click()
+        await shop.locator('.sf-product').filter({ hasText: 'Papa pelada' }).getByRole('button', { name: 'Agregar', exact: true }).click()
+        if (mobile) await shop.locator('.sf-mobile-cart').click()
+        await shop.getByRole('button', { name: 'Finalizar pedido' }).click()
+        await advance('Calle Vieja 100')
+      } else {
+        await shop.getByRole('button', { name: /^Volver a/ }).click()
+        await shop.getByRole('button', { name: /^Volver a/ }).click()
+        await shop.getByLabel('Dirección').fill('Calle Nueva 200')
+        await next.click()
+        await next.click()
+      }
       await send.click()
-      await shop.getByText('ya se había guardado, sin tus últimos cambios').waitFor()
-      if ((await overflow(shop)) > 0) throw new Error('scroll horizontal')
-      await shop.screenshot({ path: join(shots, `tienda-${w}-6-ya-guardado.png`) })
-      await shop.getByRole('button', { name: 'Ver el pedido guardado' }).click()
+      if (scenario !== 'recarga') {
+        await shop.getByText('ya se había guardado, sin tus últimos cambios').waitFor()
+        if ((await overflow(shop)) > 0) throw new Error('scroll horizontal')
+        await shop.getByRole('button', { name: 'Ver el pedido guardado' }).click()
+      }
       await shop.getByRole('heading', { name: 'Recibimos tu pedido' }).waitFor()
       const text = await shop.locator('body').innerText()
       if (!text.includes('Calle Vieja 100') || text.includes('Calle Nueva 200')) throw new Error('no muestra lo guardado')
       if (count() !== before + 1) throw new Error(`se duplico: ${before} -> ${count()}`)
+      if (await shop.evaluate(() => localStorage.getItem('gastronexo:tienda:cocina-qa:intento'))) throw new Error('no se libero la clave al confirmar')
+      if (scenario === 'recarga') {
+        // Un segundo pedido genuino, aun con los mismos datos, debe poder crearse.
+        await shop.locator('.sf-brand').click()
+        await shop.locator('.sf-product').filter({ hasText: 'Papa pelada' }).getByRole('button', { name: 'Agregar', exact: true }).click()
+        await shop.getByRole('button', { name: 'Finalizar pedido' }).click()
+        await advance('Calle Vieja 100')
+        await send.click()
+        await shop.getByRole('heading', { name: 'Recibimos tu pedido' }).waitFor()
+        if (count() !== before + 2) throw new Error('el segundo pedido legítimo no se creó')
+      }
     })
     await shop.context().close()
   }

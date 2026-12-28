@@ -38,12 +38,6 @@ function today() {
   return now.toISOString().slice(0, 10)
 }
 
-function newAttemptKey() {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
-
 export function Checkout({
   slug,
   store,
@@ -63,7 +57,6 @@ export function Checkout({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [savedOrderToken, setSavedOrderToken] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [attemptKey, setAttemptKey] = useState(newAttemptKey)
   const [form, setForm] = useState<Form>(() => ({
     name: saved.name ?? '',
     phone: saved.phone ?? '',
@@ -83,12 +76,6 @@ export function Checkout({
     fulfillmentType: form.fulfillment,
     deliveryZoneId: form.fulfillment === 'delivery' ? form.zoneId || null : null,
   })
-
-  // Un carrito distinto es un intento de compra distinto.
-  const cartSignature = cart.lines.map((line) => `${lineKey(line)}=${line.quantity}`).join('|')
-  useEffect(() => {
-    setAttemptKey(newAttemptKey())
-  }, [cartSignature])
 
   useEffect(() => {
     if (cart.lines.length === 0 && !isSubmitting) {
@@ -189,7 +176,7 @@ export function Checkout({
           expectedTotal: total,
           website: form.website,
         },
-        attemptKey,
+        cart.getAttemptKey(),
       )
       onPlaced(response.order.publicToken)
     } catch (error) {

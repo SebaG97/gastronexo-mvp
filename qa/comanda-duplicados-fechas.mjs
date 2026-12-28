@@ -1,13 +1,14 @@
-// Mision 9.4: duplicados, fechas (API en UTC) y comanda. Base descartable.
+// Mision 9.4: duplicados, fechas (API en UTC) y comanda en PDF. Base descartable.
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
 
 const [root, playwrightPath, dist, scratch] = process.argv.slice(2)
 const { chromium } = createRequire(import.meta.url)(playwrightPath)
+const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
 const backend = join(root, 'backend'), shots = join(scratch, 'capturas', 'comanda')
 mkdirSync(shots, { recursive: true })
 
@@ -67,12 +68,17 @@ async function seed(slug) {
   const customer = (await must('POST', '/customers', { name: 'Zoila Última', phone: '0981 123 456' })).customer
   return { token, organization, user, must, zanahoria, combo, cut, customer }
 }
-const pdfPages = (pdf) => {
-  const text = pdf.toString('latin1')
-  return {
-    count: (text.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length,
-    sizes: [...text.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/g)].map((m) => [m[1], m[2]].map((v) => Math.round((Number(v) * 25.4) / 72))),
+/** Texto y tamaño (mm) de cada hoja de un PDF. */
+async function readPdf(path) {
+  const document = await getDocument({ data: new Uint8Array(readFileSync(path)), verbosity: 0 }).promise
+  const pages = []
+  for (let n = 1; n <= document.numPages; n++) {
+    const page = await document.getPage(n)
+    const { items } = await page.getTextContent()
+    const text = items.map((item) => item.str + (item.hasEOL ? '\n' : '')).join('').normalize('NFC').replace(/\s+/g, ' ')
+    pages.push({ text, size: page.view.slice(2).map((v) => Math.round((v * 25.4) / 72)).join('x') })
   }
+  return pages
 }
 
 sql(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`, 'postgres'); sql(`CREATE DATABASE ${DB}`, 'postgres')
@@ -161,7 +167,7 @@ try {
     console.log(`\n--- ${w}px ---`)
     const t = await seed(`ui-${w}`)
     const created = (await t.must('POST', '/orders', {
-      customerId: t.customer.id, orderDate: '2026-12-01', requestedDeliveryDate: '2026-12-02', notes: 'Sin sal.\nTocar timbre.',
+      customerId: t.customer.id, orderDate: '2026-12-01', requestedDeliveryDate: '2026-12-02', notes: 'Sin sal. Ñandutí, mbeju, kuñataĩ, ẽ ĩ ũ ỹ g̃. ₲ 5.000 🚫🧅\nTocar timbre.',
       fulfillment: { type: 'delivery', address: 'Av. Secreta 1234' }, paymentMethod: 'cash',
       items: [{ productId: t.zanahoria.id, cutTypeId: t.cut.id, quantity: 1.5 }, { productId: t.combo.id, quantity: 2 }],
     })).order
@@ -171,11 +177,12 @@ try {
 
     const problems = []
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, timezoneId: 'America/Asuncion' })
-    // print() abre un dialogo del sistema: se registra lo que habria impreso.
-    await ctx.addInitScript(() => { window.__prints = []; window.print = () => window.__prints.push(document.querySelector('.kitchen-print')?.textContent ?? '') })
+    await ctx.addInitScript(() => { window.__prints = 0; window.print = () => { window.__prints += 1 } })
+    const requested = []
     const page = await ctx.newPage()
     page.setDefaultTimeout(8000)
     page.on('pageerror', (e) => problems.push(e.message))
+    page.on('request', (q) => requested.push(q.url()))
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource.*(401|409|ERR_FAILED)/.test(m.text())) problems.push(m.text()) })
     const nav = (name) => page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name })
     const shot = (name) => page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, `${w}-${name}.png`) }))
@@ -212,30 +219,42 @@ try {
     check('muestra lo que necesita la cocina', ['PED-000001', 'Para el 02/12/2026', 'Envío', 'Zoila Última', 'Corte: Rodajas', 'Sin sal.', '2 renglones'].every((s) => text.includes(s)), text)
     check('las notas van antes que los productos', text.indexOf('Sin sal.') < text.indexOf('2,5 kg'), text)
     check('sin precios, telefono ni direccion', !/Gs\.|0981|Secreta/.test(text), text)
-    await shot('2-comanda-80mm')
+    await shot('2-comanda')
     const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - document.documentElement.clientWidth, ...[...document.querySelectorAll('dialog[open] .modal__body')].map((d) => d.scrollWidth - d.clientWidth)])
     check('sin scroll horizontal', overflow.every((v) => v <= 0), overflow)
-    await modal.getByRole('button', { name: 'Imprimir' }).click()
-    const prints = await page.evaluate(() => window.__prints)
-    check('Imprimir manda la comanda', prints.length === 1 && prints[0].includes('PED-000001'), prints)
+    const download = async (name) => {
+      const [file] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), modal.getByRole('button', { name: 'Descargar PDF' }).click()])
+      const path = join(scratch, `${w}-${name}.pdf`)
+      await file.saveAs(path)
+      await modal.getByRole('button', { name: 'Descargar PDF' }).waitFor()
+      return { name: file.suggestedFilename(), pages: await readPdf(path) }
+    }
+    const isPdfLibrary = (url) => /pdfmake|vfs_fonts/.test(url)
+    check('la libreria del PDF no se carga antes de usarla', !requested.some(isPdfLibrary), requested.filter(isPdfLibrary))
+    check('sin opciones de papel ni boton de imprimir', (await modal.getByRole('radio').count()) === 0 && (await modal.getByRole('button', { name: /Imprimir/ }).count()) === 0)
 
-    const pdf = async (name) => { const data = await page.pdf({ preferCSSPageSize: true, printBackground: true }); writeFileSync(join(scratch, `${w}-${name}.pdf`), data); return pdfPages(data) }
-    let pages = await pdf('80mm')
-    check('80 mm: una hoja del ancho y alto justos', pages.count === 1 && pages.sizes.every(([pw, ph]) => pw === 80 && ph > 50 && ph < 200), pages)
-    await page.emulateMedia({ media: 'print' })
-    const visible = await page.evaluate(() => ({ app: document.querySelector('#root').checkVisibility(), dialog: [...document.querySelectorAll('dialog')].some((d) => d.checkVisibility()), ticket: document.querySelector('.kitchen-print').checkVisibility({ visibilityProperty: true }), width: document.querySelector('.kitchen-print').getBoundingClientRect().width, fits: [...document.querySelectorAll('.kitchen-print *')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline') }))
-    check('al imprimir se ve solo la comanda', !visible.app && !visible.dialog && visible.ticket && visible.fits, visible)
-    if (w === 1440) await page.locator('.kitchen-print .kitchen-ticket').screenshot({ path: join(shots, 'impreso-80mm.png') })
-    await page.emulateMedia({ media: null })
+    // Otra persona cambia el pedido con la comanda ya abierta
+    await t.must('PATCH', `/orders/${created.id}`, { items: [{ productId: t.zanahoria.id, cutTypeId: t.cut.id, quantity: 3.5 }, { productId: t.combo.id, quantity: 1 }] })
+    let pdf = await download('comanda')
+    let pdfText = pdf.pages.map((p) => p.text).join(' ')
+    check('descarga un PDF A4 con el numero de pedido', pdf.name === 'comanda-PED-000001.pdf' && pdf.pages.length === 1 && pdf.pages[0].size === '210x297', pdf)
+    check('el PDF trae el ultimo cambio', pdfText.includes('3,5 kg') && !pdfText.includes('2,5 kg'), pdfText)
+    check('la vista previa tambien se actualiza', (await preview.innerText()).includes('3,5 kg'))
+    check('el PDF tiene lo que necesita la cocina', ['PED-000001', 'Para el 02/12/2026', 'Envío', 'Cliente: Zoila Última', '1 caja Combo familiar', 'Corte: Rodajas', 'Tocar timbre.', '2 renglones', 'hoja 1 de 1'].every((x) => pdfText.includes(x)), pdfText)
+    check('el PDF muestra español y guarani', 'Ñandutí, mbeju, kuñataĩ, ẽ ĩ ũ ỹ'.split(' ').every((x) => pdfText.includes(x)), pdfText)
+    check('₲ sale como Gs. y los emojis quedan marcados', pdfText.includes('Gs. 5.000 [emoji]'), pdfText)
+    check('en el PDF las notas van antes que los productos', pdfText.indexOf('Sin sal.') < pdfText.indexOf('3,5 kg'), pdfText)
+    check('el PDF no tiene precios, telefono ni direccion', !/Gs\. (?!5\.000)|0981|Secreta/.test(pdfText), pdfText)
+    check('la libreria se carga al descargar', requested.some(isPdfLibrary))
 
-    await modal.getByText('Hoja A4').click()
-    pages = await pdf('a4')
-    check('A4: una hoja', pages.count === 1 && pages.sizes.every(([pw, ph]) => pw === 210 && ph === 297), pages)
-    await shot('3-comanda-a4')
-    await modal.getByRole('button', { name: 'Volver' }).click()
-    check('al cerrar no queda nada para imprimir', (await page.locator('.kitchen-print').count()) === 0)
-    await page.getByRole('button', { name: 'Comanda' }).click()
-    check('recuerda el papel elegido', await modal.getByLabel('Hoja A4').isChecked())
+    // Sin conexion al descargar
+    await page.route(`**/api/orders/${created.id}`, (route) => route.abort())
+    await modal.getByRole('button', { name: 'Descargar PDF' }).click()
+    await modal.getByText('No se pudo actualizar el pedido').waitFor()
+    check('sin conexion avisa y no descarga datos viejos', true)
+    await page.unroute(`**/api/orders/${created.id}`)
+    await download('reintento')
+    check('despues se puede reintentar', (await modal.getByText('No se pudo actualizar el pedido').count()) === 0)
     await modal.getByRole('button', { name: 'Volver' }).click()
 
     // Pedido largo
@@ -243,19 +262,24 @@ try {
     sql(`INSERT INTO order_items (order_id, organization_id, product_id, quantity, unit_price, cut_price_modifier, subtotal, product_name_snapshot, product_unit_snapshot) SELECT '${created.id}', '${t.organization.id}', '${t.combo.id}', 2, 1000, 0, 2000, 'Producto largo numero ' || n, 'portion' FROM generate_series(1, 40) n`)
     await page.getByRole('button', { name: 'Comanda' }).click()
     await modal.getByText('42 renglones').waitFor()
-    pages = await pdf('a4-largo')
-    check('A4 largo: usa varias hojas', pages.count >= 2 && pages.count <= 4, pages)
-    await modal.getByText('Ticket 80 mm').click()
-    pages = await pdf('80mm-largo')
-    check('80 mm largo: un solo ticket continuo', pages.count === 1 && pages.sizes[0][0] === 80 && pages.sizes[0][1] > 300, pages)
+    pdf = await download('comanda-larga')
+    pdfText = pdf.pages.map((p) => p.text).join(' ')
+    check('PDF largo: varias hojas, cada una con su numero', pdf.pages.length >= 2 && pdf.pages.length <= 4 && pdf.pages.every((p, i) => p.text.includes(`PED-000001 · hoja ${i + 1} de ${pdf.pages.length}`)), pdf.pages.map((p) => p.text.slice(-80)))
+    check('PDF largo: estan los 42 renglones', pdfText.includes('42 renglones') && Array.from({ length: 40 }, (_, i) => new RegExp(`2 porciones Producto largo numero ${i + 1}(?!\\d)`)).every((x) => x.test(pdfText)), pdfText)
     check('plural de las unidades', (await preview.innerText()).includes('2 porciones'))
     await modal.getByRole('button', { name: 'Volver' }).click()
 
-    // Cancelado por otra persona con el detalle abierto
-    await t.must('PATCH', `/orders/${created.id}/status`, { status: 'cancelled' })
+    // Cancelado por otra persona con la comanda abierta
     await page.getByRole('button', { name: 'Comanda' }).click()
+    await preview.waitFor()
+    await t.must('PATCH', `/orders/${created.id}/status`, { status: 'cancelled' })
+    let downloads = 0
+    page.on('download', () => { downloads += 1 })
+    await modal.getByRole('button', { name: 'Descargar PDF' }).click()
     await modal.getByText('Este pedido se canceló').waitFor()
-    check('cancelado: no deja imprimir', (await modal.getByRole('button', { name: 'Imprimir' }).isDisabled()) && (await page.locator('.kitchen-print').count()) === 0)
+    await sleep(500)
+    check('cancelado con la comanda abierta: no descarga', downloads === 0 && (await modal.getByRole('button', { name: 'Descargar PDF' }).isDisabled()), downloads)
+    check('nunca abre la impresion', (await page.evaluate(() => window.__prints)) === 0)
     await modal.getByRole('button', { name: 'Volver' }).click()
     await page.getByRole('button', { name: 'Cerrar', exact: true }).click()
 

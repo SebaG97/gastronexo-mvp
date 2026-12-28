@@ -1,5 +1,7 @@
 # Functional Readiness Plan
 
+Para el estado de cierre más reciente, consultar [misión 9.8](mision-9.8-estabilizacion.md) y [plan de salida a producción y piloto](plan-salida-piloto.md). Las verificaciones de misiones anteriores que siguen aquí son registros históricos.
+
 ## Misión 6.3 - Endurecimiento de conexiones y concurrencia
 
 Elimina el agotamiento del pool y los *deadlocks* en todo el backend, no solo en Producción, y deja pruebas de carga reutilizables antes del portal público. Sin features nuevas, sin cambios de contrato de API y sin migraciones.

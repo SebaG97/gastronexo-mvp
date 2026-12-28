@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CartItemInput, Quote } from './api'
+import { createCheckoutAttempts } from './checkout-attempt'
 
 export type CartLine = CartItemInput & {
   name: string
@@ -30,6 +31,7 @@ function readCart(slug: string): CartLine[] {
 export function useCart(slug: string) {
   const [lines, setLines] = useState<CartLine[]>(() => readCart(slug))
   const [lastRemoved, setLastRemoved] = useState<{ line: CartLine; index: number } | null>(null)
+  const [attempts] = useState(() => createCheckoutAttempts(() => window.localStorage))
 
   useEffect(() => {
     try {
@@ -110,14 +112,22 @@ export function useCart(slug: string) {
     )
   }, [])
 
-  const clear = useCallback(() => setLines([]), [])
+  const getAttemptKey = useCallback(() => attempts.get(slug), [attempts, slug])
+
+  // Solo se usa al recibir/aceptar la confirmación del servidor. Vaciar sincrónicamente el
+  // carrito persistente antes de liberar la clave evita reabrir una compra ya confirmada.
+  const clear = useCallback(() => {
+    attempts.complete(slug, () => window.localStorage.removeItem(storageKey(slug)))
+    setLines([])
+    setLastRemoved(null)
+  }, [attempts, slug])
 
   const totals = useMemo(() => {
     const subtotal = lines.reduce((sum, line) => sum + Math.round(line.quantity * line.unitPrice), 0)
     return { subtotal, count: lines.length }
   }, [lines])
 
-  return { lines, add, remove, setQuantity, undoRemove, lastRemoved, syncWithQuote, clear, ...totals }
+  return { lines, add, remove, setQuantity, undoRemove, lastRemoved, syncWithQuote, getAttemptKey, clear, ...totals }
 }
 
 export type Cart = ReturnType<typeof useCart>
